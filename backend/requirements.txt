@@ -1,0 +1,9 @@
+fastapi==0.110.0
+uvicorn[standard]==0.27.1
+openai>=1.14.0
+edge-tts==7.2.8
+pydub==0.25.1
+Pillow==10.2.0
+ffmpeg-python==0.2.0
+python-dotenv==1.0.1
+python-multipart==0.0.9

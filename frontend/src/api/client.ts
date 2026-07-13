@@ -1,0 +1,74 @@
+import axios from 'axios';
+import type {
+  GenerateRequest,
+  GenerateResponse,
+  RegenerateRequest,
+  RegenerateResponse,
+  TemplateItem,
+} from '../types';
+
+const api = axios.create({
+  baseURL: '/api',
+  timeout: 300000,
+});
+
+export async function fetchTemplates(): Promise<TemplateItem[]> {
+  const res = await api.get<{ templates: TemplateItem[] }>('/templates');
+  return res.data.templates;
+}
+
+export async function generateVideo(req: GenerateRequest): Promise<GenerateResponse> {
+  const res = await api.post<GenerateResponse>('/generate', req);
+  return res.data;
+}
+
+export async function generateDemoVideo(): Promise<GenerateResponse> {
+  const res = await api.post<GenerateResponse>('/generate-demo');
+  return res.data;
+}
+
+export async function generateDemoWithCover(
+  coverFile: File,
+  topic?: string,
+): Promise<GenerateResponse> {
+  const formData = new FormData();
+  formData.append('cover_image', coverFile);
+  if (topic) formData.append('topic', topic);
+  const res = await api.post<GenerateResponse>('/generate-demo-with-cover', formData, {
+    headers: { 'Content-Type': 'multipart/form-data' },
+  });
+  return res.data;
+}
+
+export async function generateVideoWithCover(
+  topic: string,
+  templateId: string,
+  coverFile: File,
+): Promise<GenerateResponse> {
+  const formData = new FormData();
+  formData.append('topic', topic);
+  formData.append('template_id', templateId);
+  formData.append('cover_image', coverFile);
+  const res = await api.post<GenerateResponse>('/generate-with-cover', formData, {
+    headers: { 'Content-Type': 'multipart/form-data' },
+  });
+  return res.data;
+}
+
+export async function regenerateVideo(req: RegenerateRequest): Promise<RegenerateResponse> {
+  const res = await api.post<RegenerateResponse>('/regenerate', req);
+  return res.data;
+}
+
+export async function changeCover(
+  taskId: string,
+  coverFile: File,
+): Promise<RegenerateResponse> {
+  const formData = new FormData();
+  formData.append('task_id', taskId);
+  formData.append('cover_image', coverFile);
+  const res = await api.post<RegenerateResponse>('/change-cover', formData, {
+    headers: { 'Content-Type': 'multipart/form-data' },
+  });
+  return res.data;
+}

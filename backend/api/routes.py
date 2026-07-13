@@ -1,0 +1,305 @@
+"""API 路由：/generate /regenerate /generate-demo /templates。"""
+import os
+import uuid
+from typing import List, Optional
+
+from fastapi import APIRouter, File, Form, HTTPException, UploadFile
+
+from api.schemas import (
+    DialogueItem,
+    GenerateRequest,
+    GenerateResponse,
+    RegenerateRequest,
+    RegenerateResponse,
+    TemplateItem,
+    TemplateListResponse,
+)
+from config import OUTPUT_DIR
+from services.script_generator import generate_script
+from services.tts_engine import synthesize
+from services.cover_maker import (
+    list_templates,
+    make_blurred_background,
+    make_square_cover,
+    make_title_image,
+    prepare_custom_cover,
+)
+from services.video_composer import compose_video
+
+router = APIRouter(prefix="/api")
+
+# 预设示例文稿，用于 /generate-demo 接口（跳过 LLM 调用）
+DEMO_TOPIC = "AI 如何改变内容创作"
+DEMO_SCRIPT = [
+    {"speaker": "A", "text": "你好，今天我们来聊聊 AI 如何改变内容创作这个话题。"},
+    {"speaker": "B", "text": "好的。AI 确实正在重塑整个内容产业的生产流程，从选题到成稿都有它的影子。"},
+    {"speaker": "A", "text": "那你觉得对普通创作者来说，最大的变化是什么？"},
+    {"speaker": "B", "text": "我认为是从辅助工具变成了核心生产力。以前写一篇文章要花半天，现在可能只需要半小时。"},
+    {"speaker": "A", "text": "这种效率提升会不会导致内容同质化严重？"},
+    {"speaker": "B", "text": "这是个好问题。关键在于创作者如何使用 AI，把它当工具而非拐杖，保持自己的独特视角。"},
+    {"speaker": "A", "text": "所以未来内容创作者的核心竞争力是什么？"},
+    {"speaker": "B", "text": "是洞察力和审美。AI 能生成内容，但决定什么值得说、怎么说才动人，依然是人的能力。"},
+]
+
+
+def _ensure_task_dir(task_id: str) -> str:
+    task_dir = os.path.join(OUTPUT_DIR, task_id)
+    os.makedirs(task_dir, exist_ok=True)
+    return task_dir
+
+
+def _public_url(task_id: str, filename: str) -> str:
+    return f"/api/output/{task_id}/{filename}"
+
+
+def _run_pipeline(
+    task_id: str,
+    topic: str,
+    script_data: List[dict],
+    template_id: str = "deep_blue",
+    custom_cover_file: Optional[UploadFile] = None,
+) -> GenerateResponse:
+    """统一的生成流水线：封面 → TTS → 视频。
+
+    Args:
+        task_id: 任务 ID
+        topic: 主题
+        script_data: 对话文稿列表
+        template_id: 模板 ID（无自定义封面时使用）
+        custom_cover_file: 自定义封面图（可选，有则优先使用）
+
+    Returns:
+        GenerateResponse
+    """
+    task_dir = _ensure_task_dir(task_id)
+    script = [DialogueItem(speaker=d["speaker"], text=d["text"]) for d in script_data]
+
+    # 1. 封面生成：优先使用用户上传的自定义封面
+    try:
+        if custom_cover_file:
+            # 保存原始上传文件
+            raw_path = os.path.join(task_dir, "cover_raw.jpg")
+            with open(raw_path, "wb") as f:
+                f.write(custom_cover_file.file.read())
+            # 处理为标准正方形圆角封面
+            square_cover_path = prepare_custom_cover(raw_path, task_dir)
+        else:
+            square_cover_path = make_square_cover(topic, template_id, task_dir)
+
+        # 模糊背景 + 标题图
+        make_blurred_background(square_cover_path, template_id, task_dir)
+        make_title_image(topic, task_dir)
+    except Exception as e:
+        raise HTTPException(status_code=500, detail=f"封面生成失败: {e}")
+
+    # 2. TTS 合成音频 + 字幕
+    try:
+        _, _, segments = synthesize(script_data, task_dir)
+    except Exception as e:
+        raise HTTPException(status_code=500, detail=f"TTS 合成失败: {e}")
+
+    # 3. 视频合成
+    try:
+        compose_video(
+            cover_path=square_cover_path,
+            audio_path=os.path.join(task_dir, "audio.mp3"),
+            srt_path=os.path.join(task_dir, "subtitle.srt"),
+            output_dir=task_dir,
+            segments=segments,
+        )
+    except Exception as e:
+        raise HTTPException(status_code=500, detail=f"视频合成失败: {e}")
+
+    # 保存任务元信息（供后续换封面等操作使用）
+    import json as _json
+    info = {"topic": topic, "template_id": template_id}
+    with open(os.path.join(task_dir, "info.json"), "w") as f:
+        _json.dump(info, f, ensure_ascii=False)
+    with open(os.path.join(task_dir, "segments.json"), "w") as f:
+        _json.dump(segments, f, ensure_ascii=False)
+
+    return GenerateResponse(
+        task_id=task_id,
+        topic=topic,
+        script=script,
+        cover_url=_public_url(task_id, "cover_square.png"),
+        video_url=_public_url(task_id, "output.mp4"),
+        segments=segments,
+    )
+
+
+@router.get("/templates", response_model=TemplateListResponse)
+def get_templates() -> TemplateListResponse:
+    """返回可用封面模板列表。"""
+    items = [TemplateItem(id=t["id"], name=t["name"]) for t in list_templates()]
+    return TemplateListResponse(templates=items)
+
+
+@router.post("/generate", response_model=GenerateResponse)
+def generate(req: GenerateRequest) -> GenerateResponse:
+    """全流程生成：主题 → 文稿 → TTS → 封面 → 视频。"""
+    task_id = uuid.uuid4().hex[:12]
+
+    # 生成对话文稿
+    try:
+        script_data = generate_script(req.topic)
+    except Exception as e:
+        raise HTTPException(status_code=500, detail=f"文稿生成失败: {e}")
+
+    return _run_pipeline(task_id, req.topic, script_data, req.template_id or "deep_blue")
+
+
+@router.post("/generate-with-cover", response_model=GenerateResponse)
+def generate_with_cover(
+    topic: str = Form(..., min_length=1, max_length=200),
+    template_id: str = Form(default="deep_blue"),
+    cover_image: UploadFile = File(...),
+) -> GenerateResponse:
+    """全流程生成（带自定义封面）：主题 + 上传封面图 → 文稿 → TTS → 视频。"""
+    task_id = uuid.uuid4().hex[:12]
+
+    # 生成对话文稿
+    try:
+        script_data = generate_script(topic)
+    except Exception as e:
+        raise HTTPException(status_code=500, detail=f"文稿生成失败: {e}")
+
+    return _run_pipeline(task_id, topic, script_data, template_id, cover_image)
+
+
+@router.post("/generate-demo", response_model=GenerateResponse)
+def generate_demo() -> GenerateResponse:
+    """示例数据生成：用预设文稿走完整流程（跳过 LLM），用于体验效果。"""
+    task_id = uuid.uuid4().hex[:12]
+    script_data = [{"speaker": d["speaker"], "text": d["text"]} for d in DEMO_SCRIPT]
+    return _run_pipeline(task_id, DEMO_TOPIC, script_data, "deep_blue")
+
+
+@router.post("/generate-demo-with-cover", response_model=GenerateResponse)
+def generate_demo_with_cover(
+    cover_image: UploadFile = File(...),
+    topic: str = Form(default=DEMO_TOPIC),
+) -> GenerateResponse:
+    """示例生成（带自定义封面）：用预设文稿 + 上传的封面图生成视频。"""
+    task_id = uuid.uuid4().hex[:12]
+    script_data = [{"speaker": d["speaker"], "text": d["text"]} for d in DEMO_SCRIPT]
+    return _run_pipeline(task_id, topic, script_data, "deep_blue", cover_image)
+
+
+@router.post("/regenerate", response_model=RegenerateResponse)
+def regenerate(req: RegenerateRequest) -> RegenerateResponse:
+    """根据修改后的文稿重新合成音频和视频（封面保持不变）。"""
+    task_dir = os.path.join(OUTPUT_DIR, req.task_id)
+    if not os.path.isdir(task_dir):
+        raise HTTPException(status_code=404, detail=f"任务 {req.task_id} 不存在")
+
+    cover_path = os.path.join(task_dir, "cover_square.png")
+    if not os.path.exists(cover_path):
+        raise HTTPException(status_code=400, detail=f"任务 {req.task_id} 缺少封面图，无法重新合成")
+
+    script_data = [{"speaker": d.speaker, "text": d.text} for d in req.script]
+
+    # 重新合成音频 + 字幕
+    try:
+        _, _, segments = synthesize(script_data, task_dir)
+    except Exception as e:
+        raise HTTPException(status_code=500, detail=f"TTS 合成失败: {e}")
+
+    # 重新合成视频
+    try:
+        compose_video(
+            cover_path=cover_path,
+            audio_path=os.path.join(task_dir, "audio.mp3"),
+            srt_path=os.path.join(task_dir, "subtitle.srt"),
+            output_dir=task_dir,
+            segments=segments,
+        )
+    except Exception as e:
+        raise HTTPException(status_code=500, detail=f"视频合成失败: {e}")
+
+    return RegenerateResponse(
+        task_id=req.task_id,
+        video_url=_public_url(req.task_id, "output.mp4"),
+        segments=segments,
+    )
+
+
+@router.post("/change-cover", response_model=RegenerateResponse)
+def change_cover(
+    task_id: str = Form(...),
+    cover_image: UploadFile = File(...),
+) -> RegenerateResponse:
+    """更换已有视频的封面：上传新封面图 → 重生成封面+背景 → 重合成视频。
+
+    音频和字幕保持不变。
+    """
+    task_dir = os.path.join(OUTPUT_DIR, task_id)
+    if not os.path.isdir(task_dir):
+        raise HTTPException(status_code=404, detail=f"任务 {task_id} 不存在")
+
+    audio_path = os.path.join(task_dir, "audio.mp3")
+    srt_path = os.path.join(task_dir, "subtitle.srt")
+    segments_path = os.path.join(task_dir, "segments.json")
+
+    if not os.path.exists(audio_path):
+        raise HTTPException(status_code=400, detail=f"任务 {task_id} 缺少音频文件")
+
+    # 读取已有的字幕段信息（如果有保存的话）
+    import json
+    segments: List[dict] = []
+    if os.path.exists(segments_path):
+        with open(segments_path, "r") as f:
+            segments = json.load(f)
+    else:
+        # 从 SRT 解析 segments（兜底）
+        from services.srt_utils import parse_srt
+        segments = parse_srt(srt_path)
+
+    # 1. 处理上传的封面图为标准正方形圆角封面
+    try:
+        raw_path = os.path.join(task_dir, "cover_raw.jpg")
+        with open(raw_path, "wb") as f:
+            f.write(cover_image.file.read())
+        square_cover_path = prepare_custom_cover(raw_path, task_dir)
+    except Exception as e:
+        raise HTTPException(status_code=500, detail=f"封面处理失败: {e}")
+
+    # 2. 重新生成模糊背景 + 标题图（标题从 info.json 或文件名读取）
+    try:
+        topic = _read_topic(task_dir)
+        make_blurred_background(square_cover_path, "deep_blue", task_dir)
+        make_title_image(topic, task_dir)
+    except Exception as e:
+        raise HTTPException(status_code=500, detail=f"背景生成失败: {e}")
+
+    # 3. 重新合成视频（音频/字幕不变）
+    try:
+        compose_video(
+            cover_path=square_cover_path,
+            audio_path=audio_path,
+            srt_path=srt_path,
+            output_dir=task_dir,
+            segments=segments,
+        )
+    except Exception as e:
+        raise HTTPException(status_code=500, detail=f"视频合成失败: {e}")
+
+    return RegenerateResponse(
+        task_id=task_id,
+        video_url=_public_url(task_id, "output.mp4"),
+        segments=segments,
+    )
+
+
+def _read_topic(task_dir: str) -> str:
+    """从任务目录读取主题（优先 info.json，兜底用默认）。"""
+    import json
+    info_path = os.path.join(task_dir, "info.json")
+    if os.path.exists(info_path):
+        try:
+            with open(info_path, "r") as f:
+                data = json.load(f)
+                return data.get("topic", "每日博客")
+        except Exception:
+            pass
+    return "每日博客"
