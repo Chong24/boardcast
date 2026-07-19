@@ -9,6 +9,7 @@ import {
   generateDemoWithCover,
   regenerateVideo,
   changeCover,
+  selectTopic,
 } from './api/client';
 import type {
   DialogueItem,
@@ -28,6 +29,8 @@ export default function App() {
   const [regenerating, setRegenerating] = useState(false);
   const [coverFile, setCoverFile] = useState<File | null>(null);
   const [coverPreview, setCoverPreview] = useState<string | null>(null);
+  const [selectingTopic, setSelectingTopic] = useState(false);
+  const [selectedTopicInfo, setSelectedTopicInfo] = useState<{ title: string; reason: string; angle: string } | null>(null);
   const coverInputRef = useRef<HTMLInputElement>(null);
 
   const handleCoverChange = (e: React.ChangeEvent<HTMLInputElement>) => {
@@ -70,6 +73,20 @@ export default function App() {
     if (saved) {
       try {
         const data = JSON.parse(saved);
+        
+        // 优先使用 script_draft 中的文稿（用户编辑过的）
+        const draft = localStorage.getItem('script_draft');
+        if (draft) {
+          try {
+            const draftData = JSON.parse(draft);
+            if (draftData && Array.isArray(draftData) && draftData.length > 0) {
+              data.script = draftData;
+            }
+          } catch {
+            // 解析失败就忽略
+          }
+        }
+        
         setResult(data);
         setPhase('done');
         setTopic(data.topic || '');
@@ -98,6 +115,8 @@ export default function App() {
       const res = coverFile
         ? await generateVideoWithCover(topic.trim(), templateId, coverFile)
         : await generateVideo({ topic: topic.trim(), template_id: templateId });
+      localStorage.removeItem('script_draft');
+      localStorage.removeItem('last_video_result');
       setResult(res);
       setPhase('done');
     } catch (e: any) {
@@ -115,6 +134,8 @@ export default function App() {
       const res = coverFile
         ? await generateDemoWithCover(coverFile, 'AI 如何改变内容创作')
         : await generateDemoVideo();
+      localStorage.removeItem('script_draft');
+      localStorage.removeItem('last_video_result');
       setResult(res);
       setPhase('done');
     } catch (e: any) {
@@ -129,9 +150,11 @@ export default function App() {
     setRegenerating(true);
     setError('');
     try {
-      const res = await regenerateVideo({ task_id: result.task_id, script });
+      const res = await regenerateVideo({ task_id: result.task_id, script, topic });
       setResult((prev) =>
-        prev ? { ...prev, video_url: res.video_url, segments: res.segments } : prev
+        prev
+          ? { ...prev, video_url: res.video_url, segments: res.segments, script, topic }
+          : prev
       );
     } catch (e: any) {
       const msg = e?.response?.data?.detail || e?.message || '重新合成失败';
@@ -166,6 +189,25 @@ export default function App() {
   const handleKeyDown = (e: React.KeyboardEvent) => {
     if (e.key === 'Enter' && (e.metaKey || e.ctrlKey)) {
       handleGenerate();
+    }
+  };
+
+  const handleSelectTopic = async () => {
+    setSelectingTopic(true);
+    setError('');
+    try {
+      const res = await selectTopic();
+      setTopic(res.title);
+      setSelectedTopicInfo({
+        title: res.title,
+        reason: res.reason,
+        angle: res.angle,
+      });
+    } catch (e: any) {
+      const msg = e?.response?.data?.detail || e?.message || '选题失败';
+      setError(typeof msg === 'string' ? msg : JSON.stringify(msg));
+    } finally {
+      setSelectingTopic(false);
     }
   };
 
@@ -211,7 +253,35 @@ export default function App() {
           >
             {coverFile ? '示例测试（用自定义封面）' : '示例测试'}
           </button>
+          <button
+            className="btn btn-accent"
+            onClick={handleSelectTopic}
+            disabled={phase === 'generating' || selectingTopic}
+            title="让 AI 根据当前热点自动挑选一个热门主题"
+          >
+            {selectingTopic ? '选题中...' : 'AI 选题'}
+          </button>
         </div>
+
+        {selectedTopicInfo && (
+          <div className="topic-info">
+            <div className="topic-info-row">
+              <span className="topic-label">推荐理由：</span>
+              <span className="topic-text">{selectedTopicInfo.reason}</span>
+            </div>
+            <div className="topic-info-row">
+              <span className="topic-label">切入角度：</span>
+              <span className="topic-text">{selectedTopicInfo.angle}</span>
+            </div>
+            <button
+              className="btn btn-small btn-outline"
+              onClick={handleSelectTopic}
+              disabled={selectingTopic}
+            >
+              换一个主题
+            </button>
+          </div>
+        )}
 
         {/* 自定义封面上传区 */}
         <div className="cover-upload">
@@ -259,6 +329,7 @@ export default function App() {
       {phase === 'done' && result && (
         <div className="result">
           <ScriptEditor
+            key={result.task_id}
             script={result.script}
             onRegenerate={handleRegenerate}
             regenerating={regenerating}

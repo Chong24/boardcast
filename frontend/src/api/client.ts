@@ -4,12 +4,13 @@ import type {
   GenerateResponse,
   RegenerateRequest,
   RegenerateResponse,
+  SelectTopicResponse,
   TemplateItem,
 } from '../types';
 
 const api = axios.create({
   baseURL: '/api',
-  timeout: 300000,
+  timeout: 600000,
 });
 
 export async function fetchTemplates(): Promise<TemplateItem[]> {
@@ -70,5 +71,10 @@ export async function changeCover(
   const res = await api.post<RegenerateResponse>('/change-cover', formData, {
     headers: { 'Content-Type': 'multipart/form-data' },
   });
+  return res.data;
+}
+
+export async function selectTopic(): Promise<SelectTopicResponse> {
+  const res = await api.post<SelectTopicResponse>('/select-topic');
   return res.data;
 }

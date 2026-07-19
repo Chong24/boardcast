@@ -38,4 +38,11 @@ export interface GenerateRequest {
 export interface RegenerateRequest {
   task_id: string;
   script: DialogueItem[];
+  topic?: string;
+}
+
+export interface SelectTopicResponse {
+  title: string;
+  reason: string;
+  angle: string;
 }

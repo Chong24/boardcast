@@ -160,6 +160,60 @@ body {
   color: var(--danger);
 }
 
+.btn-accent {
+  background: var(--warning);
+  color: var(--bg-primary);
+  font-weight: 600;
+}
+
+.btn-accent:hover:not(:disabled) {
+  background: #f0c800;
+}
+
+.btn-outline {
+  background: transparent;
+  color: var(--text-secondary);
+  border: 1px solid var(--border);
+}
+
+.btn-outline:hover:not(:disabled) {
+  background: var(--bg-tertiary);
+  border-color: var(--accent);
+  color: var(--accent);
+}
+
+/* ============ AI 选题信息区 ============ */
+.topic-info {
+  margin-top: 12px;
+  padding: 16px 20px;
+  background: var(--bg-secondary);
+  border: 1px solid var(--border);
+  border-radius: var(--radius);
+  display: flex;
+  flex-wrap: wrap;
+  align-items: center;
+  gap: 12px 24px;
+}
+
+.topic-info-row {
+  display: flex;
+  align-items: flex-start;
+  gap: 6px;
+}
+
+.topic-label {
+  font-size: 13px;
+  color: var(--text-muted);
+  flex-shrink: 0;
+}
+
+.topic-text {
+  font-size: 13px;
+  color: var(--text-secondary);
+  max-width: 400px;
+  line-height: 1.5;
+}
+
 /* ============ 自定义封面上传区 ============ */
 .cover-upload {
   margin-top: 14px;

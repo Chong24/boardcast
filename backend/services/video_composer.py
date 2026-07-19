@@ -19,11 +19,10 @@ from services.cover_maker import (
     SQUARE_SIZE,
     TITLE_Y,
     WAVEFORM_Y,
-    format_time,
     make_blurred_background,
+    make_player_controls,
     make_square_cover,
     make_title_image,
-    render_progress_frame,
     render_subtitles,
     render_waveform_frames,
 )
@@ -54,90 +53,68 @@ def _get_audio_duration(audio_path: str) -> float:
     return float(json.loads(result.stdout)["format"]["duration"])
 
 
-def _render_progress_frames(duration: float, output_dir: str) -> List[str]:
-    """预渲染进度条帧序列（含左右时间文字）。"""
-    total_frames = int(duration * FPS)
-    frame_dir = os.path.join(output_dir, "prog_frames")
-    os.makedirs(frame_dir, exist_ok=True)
+def _make_glow_layer(cover_path: str, output_dir: str) -> str:
+    """创建精致的多层径向渐变光晕层（中心亮、外围柔，有层次感）。"""
+    from PIL import Image, ImageDraw
+    glow_size = (SQUARE_SIZE + 200, SQUARE_SIZE + 200)
+    center_x = glow_size[0] // 2
+    center_y = glow_size[1] // 2
+    max_radius = glow_size[0] // 2
 
-    bar_left = 80
-    bar_right = VIDEO_WIDTH - 80
-    bar_y = 30
-    bar_h = 2
-    time_y = 50
-    paths = []
+    img = Image.new("RGBA", glow_size, (0, 0, 0, 0))
+    draw = ImageDraw.Draw(img)
 
-    from PIL import Image, ImageDraw, ImageFont
-    from services.cover_maker import _resolve_font
-
-    font = _resolve_font(24)
-
-    for i in range(total_frames):
-        t = i / FPS
-        progress = t / duration
-
-        img = Image.new("RGBA", (VIDEO_WIDTH, 100), (0, 0, 0, 0))
-        draw = ImageDraw.Draw(img)
-
-        # 灰色背景条
-        draw.rounded_rectangle(
-            [(bar_left, bar_y), (bar_right, bar_y + bar_h)],
-            radius=1,
-            fill=(80, 80, 90, 255),
+    # 外层大光晕（最柔和）
+    num_layers_outer = 40
+    for i in range(num_layers_outer):
+        ratio = i / num_layers_outer
+        radius = int(max_radius * (0.5 + ratio * 0.5))
+        alpha = int(18 * (1 - ratio) * (1 - ratio))
+        if alpha <= 0:
+            continue
+        draw.ellipse(
+            [center_x - radius, center_y - radius, center_x + radius, center_y + radius],
+            fill=(150, 190, 255, alpha),
         )
-        # 白色已播放进度
-        fill_w = int((bar_right - bar_left) * progress)
-        if fill_w > 0:
-            draw.rounded_rectangle(
-                [(bar_left, bar_y), (bar_left + fill_w, bar_y + bar_h)],
-                radius=1,
-                fill=(255, 255, 255, 255),
-            )
+    
+    # 中层光晕（更亮）
+    num_layers_mid = 30
+    for i in range(num_layers_mid):
+        ratio = i / num_layers_mid
+        radius = int(max_radius * 0.6 * (0.3 + ratio * 0.7))
+        alpha = int(35 * (1 - ratio))
+        if alpha <= 0:
+            continue
+        draw.ellipse(
+            [center_x - radius, center_y - radius, center_x + radius, center_y + radius],
+            fill=(180, 210, 255, alpha),
+        )
+    
+    # 内层紧贴封面的亮光（最亮）
+    num_layers_inner = 20
+    for i in range(num_layers_inner):
+        ratio = i / num_layers_inner
+        radius = int(SQUARE_SIZE // 2 + 10 + ratio * 40)
+        alpha = int(60 * (1 - ratio) * (1 - ratio))
+        if alpha <= 0:
+            continue
+        draw.ellipse(
+            [center_x - radius, center_y - radius, center_x + radius, center_y + radius],
+            fill=(220, 235, 255, alpha),
+        )
 
-        # 左侧当前时间
-        cur_time = format_time(t)
-        draw.text((bar_left - 4, time_y), cur_time, font=font,
-                  fill=(200, 200, 210, 255), anchor="lt")
-
-        # 右侧总时长（带负号，如 -XX:XX）
-        remain = max(0.0, duration - t)
-        remain_text = "-" + format_time(remain)
-        bbox = draw.textbbox((0, 0), remain_text, font=font)
-        tw = bbox[2] - bbox[0]
-        draw.text((bar_right + 4 - tw, time_y), remain_text, font=font,
-                  fill=(140, 140, 150, 255))
-
-        path = os.path.join(frame_dir, f"prog_{i:04d}.png")
-        img.save(path, "PNG")
-        paths.append(path)
-
-    return paths
+    path = os.path.join(output_dir, "glow_layer.png")
+    img.save(path, "PNG")
+    return path
 
 
-def _make_glow_cover(cover_path: str, output_dir: str) -> str:
-    """给封面图加外发光效果（多层模糊叠加）。"""
-    from PIL import Image, ImageFilter
+def _make_rotatable_cover(cover_path: str, output_dir: str) -> str:
+    """创建纯圆形封面（透明背景，用于旋转）。"""
+    from PIL import Image
     cover = Image.open(cover_path).convert("RGBA")
 
-    # 创建发光层：放大 + 模糊 + 降低透明度
-    glow_size = (SQUARE_SIZE + 80, SQUARE_SIZE + 80)
-    glow = cover.resize(glow_size, Image.LANCZOS).filter(
-        ImageFilter.GaussianBlur(radius=18)
-    )
-    # 降低不透明度
-    alpha = glow.split()[3]
-    alpha = alpha.point(lambda p: int(p * 0.5))
-    glow.putalpha(alpha)
-
-    # 合成：发光层在下方，封面在中央
-    canvas = Image.new("RGBA", glow_size, (0, 0, 0, 0))
-    canvas.paste(glow, (0, 0), glow)
-    cover_x = (glow_size[0] - SQUARE_SIZE) // 2
-    cover_y = (glow_size[1] - SQUARE_SIZE) // 2
-    canvas.paste(cover, (cover_x, cover_y), cover)
-
-    path = os.path.join(output_dir, "cover_glow.png")
-    canvas.save(path, "PNG")
+    path = os.path.join(output_dir, "rotatable_cover.png")
+    cover.save(path, "PNG")
     return path
 
 
@@ -182,8 +159,9 @@ def compose_video(cover_path: str, audio_path: str, srt_path: str,
     if not os.path.exists(title_path):
         make_title_image(topic, output_dir)
 
-    # 发光封面（每次都重新生成，确保封面变化时同步更新）
-    glow_cover_path = _make_glow_cover(square_cover_path, output_dir)
+    # 分离发光层和圆形封面（发光层静态，圆形封面旋转）
+    glow_layer_path = _make_glow_layer(square_cover_path, output_dir)
+    rotatable_cover_path = _make_rotatable_cover(square_cover_path, output_dir)
 
     # 字幕图片（展开后的帧列表，每项含 path/start/end）
     sub_frames = render_subtitles(segments, output_dir)
@@ -191,22 +169,23 @@ def compose_video(cover_path: str, audio_path: str, srt_path: str,
     # 波形帧序列
     wave_paths = render_waveform_frames(duration, FPS, output_dir)
 
-    # 进度条帧序列
-    prog_paths = _render_progress_frames(duration, output_dir)
+    # 底部播放器装饰图标
+    player_controls_path = make_player_controls(output_dir)
 
     # ========== 构建 FFmpeg filter_complex ==========
     # 输入编号：
     #   [0] = background.png (静态)
     #   [1] = audio.mp3
-    #   [2] = cover_glow.png (静态)
-    #   [3] = title.png (静态)
-    #   [4..4+N-1] = sub_XXX.png (字幕帧)
-    #   [4+N] = wave_frames (序列)
-    #   [5+N] = prog_frames (序列)
+    #   [2] = glow_layer.png (静态发光层)
+    #   [3] = rotatable_cover.png (旋转圆形封面)
+    #   [4] = title.png (静态)
+    #   [5..5+N-1] = sub_XXX.png (字幕帧)
+    #   [5+N] = wave_frames (序列)
+    #   [5+N+1] = player_controls.png (静态)
 
     n_subs = len(sub_frames)
-    wave_input_idx = 4 + n_subs
-    prog_input_idx = wave_input_idx + 1
+    wave_input_idx = 5 + n_subs
+    player_input_idx = wave_input_idx + 1
 
     filter_parts = []
     prev = "base"
@@ -214,43 +193,62 @@ def compose_video(cover_path: str, audio_path: str, srt_path: str,
     # 起始：背景图作为 base
     filter_parts.append(f"[0:v]scale={VIDEO_WIDTH}:{VIDEO_HEIGHT}[base]")
 
-    # 叠加发光封面（居中偏上，发光层比封面大 80px，整体向上偏移让封面在 COVER_Y 位置）
-    cover_x = (VIDEO_WIDTH - (SQUARE_SIZE + 80)) // 2
-    cover_y = COVER_Y - 40  # 发光层比封面大，上移补偿
+    # 叠加静态发光层（居中偏上，发光层比封面大 200px）
+    glow_x = (VIDEO_WIDTH - (SQUARE_SIZE + 200)) // 2
+    glow_y = COVER_Y - 100
     filter_parts.append(
-        f"[{prev}][2:v]overlay={cover_x}:{cover_y}[with_cover]"
+        f"[{prev}][2:v]overlay={glow_x}:{glow_y}[with_glow]"
+    )
+    prev = "with_glow"
+
+    # 圆形封面缓慢旋转效果（视频期间转一圈），c=none 保持透明背景
+    filter_parts.append(
+        f"[3:v]format=rgba,rotate=2*PI*t/{duration}:ow=iw:oh=ih:c=none[rotated_cover]"
+    )
+    # 叠加旋转的圆形封面（居中偏上，与发光层对齐）
+    cover_x = (VIDEO_WIDTH - SQUARE_SIZE) // 2
+    cover_y = COVER_Y
+    filter_parts.append(
+        f"[{prev}][rotated_cover]overlay={cover_x}:{cover_y}[with_cover]"
     )
     prev = "with_cover"
 
     # 叠加标题
     filter_parts.append(
-        f"[{prev}][3:v]overlay=0:{TITLE_Y}[with_title]"
+        f"[{prev}][4:v]overlay=0:{TITLE_Y}[with_title]"
     )
     prev = "with_title"
 
-    # 叠加字幕（按时间段显示，展开后的每一帧对应一个时间段）
-    for idx, sub_frame in enumerate(sub_frames):
-        sub_input = 4 + idx
-        start = sub_frame["start"]
-        end = sub_frame["end"]
-        next_label = f"sub{idx}"
-        sub_y = 1230
-        filter_parts.append(
-            f"[{prev}][{sub_input}:v]overlay=0:{sub_y}:"
-            f"enable='between(t,{start},{end})'[{next_label}]"
-        )
-        prev = next_label
+    # 叠加字幕（按时间段显示，直接用 overlay 的 enable 控制，避免 fade 滤镜时间轴问题）
+    if sub_frames:
+        for idx, sub_frame in enumerate(sub_frames):
+            sub_input = 5 + idx
+            start = sub_frame["start"]
+            end = sub_frame["end"]
+            next_label = f"sub{idx}" if idx < len(sub_frames) - 1 else "with_sub"
+            sub_y = 1280
+            filter_parts.append(
+                f"[{prev}][{sub_input}:v]overlay=0:{sub_y}:"
+                f"enable='between(t,{start},{end})'[{next_label}]"
+            )
+            prev = next_label
 
-    # 叠加波形动画
-    filter_parts.append(
-        f"[{prev}][{wave_input_idx}:v]overlay=0:{WAVEFORM_Y}[with_wave]"
-    )
+    # 叠加波形动画（放在字幕下方，预留足够空间避免重叠）
+    wave_y = 1560
+    if not sub_frames:
+        filter_parts.append(
+            f"[{prev}][{wave_input_idx}:v]overlay=0:{wave_y}[with_wave]"
+        )
+    else:
+        filter_parts.append(
+            f"[{prev}][{wave_input_idx}:v]overlay=0:{wave_y}[with_wave]"
+        )
     prev = "with_wave"
 
-    # 叠加进度条动画（上移避免抖音底部UI遮挡，底部留约360px安全区）
-    prog_y = 1460
+    # 叠加底部播放器控制栏（装饰用，大尺寸）
+    player_y = 1700
     filter_parts.append(
-        f"[{prev}][{prog_input_idx}:v]overlay=0:{prog_y}[final]"
+        f"[{prev}][{player_input_idx}:v]overlay=0:{player_y}[final]"
     )
 
     filter_complex = ";".join(filter_parts)
@@ -261,8 +259,10 @@ def compose_video(cover_path: str, audio_path: str, srt_path: str,
     cmd.extend(["-loop", "1", "-i", bg_path])
     # 音频
     cmd.extend(["-i", audio_path])
-    # 发光封面（静态）
-    cmd.extend(["-loop", "1", "-i", glow_cover_path])
+    # 发光层（静态，不旋转）
+    cmd.extend(["-loop", "1", "-i", glow_layer_path])
+    # 圆形封面（旋转）
+    cmd.extend(["-loop", "1", "-i", rotatable_cover_path])
     # 标题（静态）
     cmd.extend(["-loop", "1", "-i", title_path])
     # 字幕图片（每张静态）
@@ -274,12 +274,9 @@ def compose_video(cover_path: str, audio_path: str, srt_path: str,
         "-framerate", str(FPS),
         "-i", os.path.join(wave_dir, "wave_%04d.png"),
     ])
-    # 进度条帧序列
-    prog_dir = os.path.join(output_dir, "prog_frames")
-    cmd.extend([
-        "-framerate", str(FPS),
-        "-i", os.path.join(prog_dir, "prog_%04d.png"),
-    ])
+    
+    # 底部播放器控制栏（静态）
+    cmd.extend(["-loop", "1", "-i", player_controls_path])
 
     cmd.extend([
         "-filter_complex", filter_complex,

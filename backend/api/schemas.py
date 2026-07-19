@@ -17,6 +17,7 @@ class GenerateRequest(BaseModel):
 class RegenerateRequest(BaseModel):
     task_id: str = Field(..., description="原任务 ID")
     script: List[DialogueItem] = Field(..., min_length=1, description="修改后的对话文稿")
+    topic: Optional[str] = Field(default=None, description="修改后的标题（可选，不传则用原标题）")
 
 
 class GenerateResponse(BaseModel):
@@ -41,3 +42,9 @@ class TemplateItem(BaseModel):
 
 class TemplateListResponse(BaseModel):
     templates: List[TemplateItem]
+
+
+class SelectTopicResponse(BaseModel):
+    title: str = Field(..., description="主题标题")
+    reason: str = Field(..., description="推荐理由")
+    angle: str = Field(..., description="切入角度")

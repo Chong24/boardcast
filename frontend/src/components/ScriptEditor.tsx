@@ -1,5 +1,7 @@
-import { useState } from 'react';
+import { useEffect, useState } from 'react';
 import type { DialogueItem } from '../types';
+
+const DRAFT_KEY = 'script_draft';
 
 interface Props {
   script: DialogueItem[];
@@ -8,16 +10,39 @@ interface Props {
 }
 
 export function ScriptEditor({ script, onRegenerate, regenerating }: Props) {
-  const [draft, setDraft] = useState<DialogueItem[]>(() =>
-    script.map((item) => ({ ...item }))
-  );
+  const [draft, setDraft] = useState<DialogueItem[]>(() => {
+    const saved = localStorage.getItem(DRAFT_KEY);
+    if (saved) {
+      try {
+        const data = JSON.parse(saved);
+        if (data && Array.isArray(data) && data.length > 0) {
+          return data;
+        }
+      } catch {
+        // 解析失败就忽略
+      }
+    }
+    return script.map((item) => ({ ...item }));
+  });
 
-  // 当外部 script 变化时同步到 draft（如新生成时）
-  const [lastScript, setLastScript] = useState(script);
-  if (script !== lastScript) {
-    setLastScript(script);
+  useEffect(() => {
+    const saved = localStorage.getItem(DRAFT_KEY);
+    if (saved) {
+      try {
+        const data = JSON.parse(saved);
+        if (data && Array.isArray(data) && data.length > 0) {
+          return;
+        }
+      } catch {
+        // 解析失败就忽略
+      }
+    }
     setDraft(script.map((item) => ({ ...item })));
-  }
+  }, [script]);
+
+  useEffect(() => {
+    localStorage.setItem(DRAFT_KEY, JSON.stringify(draft));
+  }, [draft]);
 
   const handleTextChange = (idx: number, text: string) => {
     setDraft((prev) => {

@@ -1,9 +1,10 @@
-"""文稿生成模块：调用 OpenAI 兼容接口，将主题转为两人对话体 JSON。
+"""文稿生成模块：调用 OpenAI 兼容接口，将主题转为播客文稿 JSON。
 
-系统提示词从 .trae/skills/podcast-script-generator/SKILL.md 中读取，
-保持与 Skill 定义的单一真源，用户修改 SKILL.md 后重启后端即可生效。
+系统提示词从 .trae/skills/podcast-script-generator/SKILL.md 中动态读取，
+每次请求都会重新读取最新内容，用户修改 SKILL.md 后无需重启后端。
 """
 import json
+import logging
 import os
 import re
 from typing import List
@@ -11,6 +12,8 @@ from typing import List
 from openai import OpenAI
 
 from config import LLM_API_KEY, LLM_BASE_URL, LLM_MODEL
+
+logger = logging.getLogger(__name__)
 
 # SKILL.md 路径（相对于 backend 目录，向上找一级）
 _SKILL_PATH = os.path.join(
@@ -32,32 +35,72 @@ def _load_system_prompt() -> str:
         pass
 
     # 兜底：如果 SKILL.md 找不到，用内置默认提示词
-    return """你是一位资深的自媒体内容策划师。
-用户会给你一个主题，你需要生成一段两个相关领域专家的对话文稿，要求：
+    return """你是一位资深的自媒体内容策划师，擅长把复杂主题转化为有洞察、有共鸣、可引发讨论的口播内容。
+用户会给你一个主题，你需要生成一段播客/视频文稿。
 
-1. 两位专家交替发言，不限制必须是问答的形式，只要把背景、观点讲清楚即可，可以参考小宇宙的问答形式。
-2. 内容专业、有深度、信息密度高，避免空话套话，保持对话的自然性，能贴近中国时代背景，给用户提供有价值的洞察，引发用户的思考和共情，从而激发用户的参与度和社会讨论度。
-3. 两位专家的发言内容必须相关，不能超出主题范围。
-4. 共 8-12 轮对话（即 16-24 段发言）
-5. 专家A 偏向"提问者/学习者"视角，提出有价值的疑问。
-6. 专家B 偏向"解答者/资深从业者"视角，给出有洞察的回答。
-7. 每段发言控制在 30-80 字之间，适合口播节奏，也方便字幕展示。
-8. 语言自然口语化，避免书面语和长难句
+## 内容形式（根据主题特点自主选择最合适的一种）
 
-输出严格的 JSON 数组格式，不要任何额外说明文字、不要 markdown 代码块标记：
+### 形式一：双人对话（A/B 交替）
+适合有争议、有探讨空间、需要多视角碰撞的话题。
+- 专家A（男声）：偏向"提问者/学习者"视角，提出有价值的疑问、引导话题深入。
+- 专家B（女声）：偏向"解答者/资深从业者"视角，给出有洞察的回答、补充案例。
+- 两人交替发言，但不限于一问一答，可以是 A 抛出背景、B 深度展开、A 追问、B 总结等多种节奏。
+
+### 形式二：单人独白（仅 A）
+适合知识分享、观点输出、情感共鸣、经验总结类内容。
+- 由一位专家（A，男声）根据主题完整讲述一段高价值、高信息密度的话。
+- 像一位有阅历的朋友在跟你深聊，有观点、有案例、有情感，能引发共鸣与思考。
+- 不需要刻意制造问答，聚焦把一个观点讲透、讲动人。
+
+### 形式三：混合模式（A 主讲 + B 偶尔补充）
+适合主体是单人输出，但偶尔需要另一个声音点睛、反驳或补充的场景。
+- A 为主讲，承担大部分内容。
+- B 仅在关键节点出现（1-3 次），用于追问、补充反例、或情绪共鸣。
+
+选择原则：哪种形式最能讲清楚这个主题、最能引发听众共鸣，就用哪种，不要为了对话而对话。
+
+## 内容质量要求
+
+1. 高价值、高信息密度：每句话都要有信息增量，避免空话、套话、正确的废话。
+2. 引发共鸣与思考：贴近中国时代背景，关注普通人的真实处境，给出有洞察的观点而非表面正确。
+3. 自然口语化：像真人说话，避免书面语、长难句、学术腔。可以用"其实""说实话""你想啊"等口语连接词。
+4. 聚焦主题：所有发言必须围绕主题，不跑题、不发散。
+
+## 句子切分规则（关键）
+
+每一句都必须能在一帧画面内完整展示（字幕最多 2 行，每行约 18 个中文字）。
+
+1. 单句字数硬性上限：35 字以内（含标点）。
+2. 推荐区间：15-30 字/句，节奏更自然，也方便关键词高亮。
+3. 长内容必须按语义切分成多个短句，每条记录只承载一句话。
+4. 切分点优先选择：句号、问号、感叹号、分号；其次是逗号、冒号；最后是语义自然停顿处。
+5. 切分后每句必须语义相对完整，不能把一个完整的概念拆碎到无法独立理解。
+6. 不要为了凑字数而合并短句，也不要为了切分而生硬断句。
+
+## speaker 字段说明
+
+- "A"：男声（云希），默认主讲/提问方。
+- "B"：女声（晓晓），解答方/补充方。
+- 单人独白模式：全部使用 "A"。
+- 双人模式：从 A 开始，A/B 交替（允许 A 连续说两句后再切 B，但不要长时间一方沉默）。
+
+## 输出格式
+
+输出严格的 JSON 数组，不要任何额外说明文字、不要 markdown 代码块标记：
 [
-  {"speaker": "A", "text": "专家A的发言内容"},
-  {"speaker": "B", "text": "专家B的发言内容"}
+  {"speaker": "A", "text": "一句话内容"},
+  {"speaker": "B", "text": "一句话内容"}
 ]
 
-speaker 字段只能是 "A" 或 "B"，必须从 A 开始交替。"""
-
-
-SYSTEM_PROMPT = _load_system_prompt()
+约束：
+- speaker 字段只能是 "A" 或 "B"。
+- text 字段为单句内容，35 字以内。
+- 数组长度建议 12-40 条（约 1-3 分钟口播时长）。
+- 单人独白模式全部为 "A"。"""
 
 
 def _build_user_prompt(topic: str) -> str:
-    return f"主题：{topic}\n\n请生成两位专家的对话文稿。"
+    return f"主题：{topic}\n\n请根据该主题的特点，选择最合适的内容形式（双人对话 / 单人独白 / 混合模式），生成播客文稿。"
 
 
 def _extract_json(content: str) -> List[dict]:
@@ -86,24 +129,29 @@ def _extract_json(content: str) -> List[dict]:
 
 
 def generate_script(topic: str) -> List[dict]:
-    """根据主题生成两人对话体文稿。
+    """根据主题生成播客文稿（支持双人对话/单人独白/混合模式）。
+
+    每次调用都会从 SKILL.md 动态读取最新的系统提示词，确保修改立即生效。
 
     Args:
         topic: 博客主题
 
     Returns:
-        对话列表，每项 {"speaker": "A"/"B", "text": "..."}
+        文稿列表，每项 {"speaker": "A"/"B", "text": "..."}
     """
     if not LLM_API_KEY:
         raise RuntimeError(
             "未配置 LLM_API_KEY，请在 backend/.env 中填入兼容 OpenAI 接口的 API Key"
         )
 
+    system_prompt = _load_system_prompt()
+    logger.info(f"Loaded system prompt (first 100 chars): {system_prompt[:100]}")
+
     client = OpenAI(api_key=LLM_API_KEY, base_url=LLM_BASE_URL)
     response = client.chat.completions.create(
         model=LLM_MODEL,
         messages=[
-            {"role": "system", "content": SYSTEM_PROMPT},
+            {"role": "system", "content": system_prompt},
             {"role": "user", "content": _build_user_prompt(topic)},
         ],
         temperature=0.8,

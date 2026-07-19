@@ -11,11 +11,13 @@ from api.schemas import (
     GenerateResponse,
     RegenerateRequest,
     RegenerateResponse,
+    SelectTopicResponse,
     TemplateItem,
     TemplateListResponse,
 )
 from config import OUTPUT_DIR
 from services.script_generator import generate_script
+from services.topic_selector import select_topic
 from services.tts_engine import synthesize
 from services.cover_maker import (
     list_templates,
@@ -49,7 +51,8 @@ def _ensure_task_dir(task_id: str) -> str:
 
 
 def _public_url(task_id: str, filename: str) -> str:
-    return f"/api/output/{task_id}/{filename}"
+    import time
+    return f"/api/output/{task_id}/{filename}?t={int(time.time())}"
 
 
 def _run_pipeline(
@@ -110,13 +113,15 @@ def _run_pipeline(
     except Exception as e:
         raise HTTPException(status_code=500, detail=f"视频合成失败: {e}")
 
-    # 保存任务元信息（供后续换封面等操作使用）
+    # 保存任务元信息（供后续换封面、恢复文稿等操作使用）
     import json as _json
     info = {"topic": topic, "template_id": template_id}
     with open(os.path.join(task_dir, "info.json"), "w") as f:
         _json.dump(info, f, ensure_ascii=False)
     with open(os.path.join(task_dir, "segments.json"), "w") as f:
         _json.dump(segments, f, ensure_ascii=False)
+    with open(os.path.join(task_dir, "script.json"), "w") as f:
+        _json.dump(script_data, f, ensure_ascii=False)
 
     return GenerateResponse(
         task_id=task_id,
@@ -133,6 +138,46 @@ def get_templates() -> TemplateListResponse:
     """返回可用封面模板列表。"""
     items = [TemplateItem(id=t["id"], name=t["name"]) for t in list_templates()]
     return TemplateListResponse(templates=items)
+
+
+@router.get("/regenerate/{task_id}/script")
+def get_script(task_id: str) -> dict:
+    """获取指定任务的原始文稿（用于恢复编辑后的文稿）。"""
+    task_dir = os.path.join(OUTPUT_DIR, task_id)
+    if not os.path.isdir(task_dir):
+        raise HTTPException(status_code=404, detail=f"任务 {task_id} 不存在")
+    
+    import json as _json
+    script_path = os.path.join(task_dir, "script.json")
+    if os.path.exists(script_path):
+        with open(script_path, "r", encoding="utf-8") as f:
+            return _json.load(f)
+    
+    segments_path = os.path.join(task_dir, "segments.json")
+    if os.path.exists(segments_path):
+        with open(segments_path, "r", encoding="utf-8") as f:
+            segments = _json.load(f)
+            return [{"speaker": s["speaker"], "text": s["text"]} for s in segments]
+    
+    raise HTTPException(status_code=404, detail=f"任务 {task_id} 没有保存的文稿")
+
+
+@router.post("/select-topic", response_model=SelectTopicResponse)
+def select_topic_endpoint() -> SelectTopicResponse:
+    """AI 自动选择热门博客主题。
+
+    根据当前时间背景和社会热点，让 AI 挑选一个有讨论价值的播客主题。
+    返回主题标题、推荐理由和切入角度。
+    """
+    try:
+        result = select_topic()
+        return SelectTopicResponse(
+            title=result["title"],
+            reason=result["reason"],
+            angle=result["angle"],
+        )
+    except Exception as e:
+        raise HTTPException(status_code=500, detail=f"主题选择失败: {e}")
 
 
 @router.post("/generate", response_model=GenerateResponse)
@@ -205,6 +250,32 @@ def regenerate(req: RegenerateRequest) -> RegenerateResponse:
     except Exception as e:
         raise HTTPException(status_code=500, detail=f"TTS 合成失败: {e}")
 
+    # 删除旧的缓存文件，强制重新生成标题和背景
+    for fname in ["title.png", "background.png", "glow_layer.png", "rotatable_cover.png"]:
+        fpath = os.path.join(task_dir, fname)
+        if os.path.exists(fpath):
+            os.remove(fpath)
+
+    # 重新生成标题图（优先用传入的 topic，否则从 info.json 读取）
+    try:
+        if req.topic and req.topic.strip():
+            topic = req.topic.strip()
+            # 更新 info.json 中的 topic
+            info_path = os.path.join(task_dir, "info.json")
+            if os.path.exists(info_path):
+                import json as _json
+                with open(info_path, "r") as f:
+                    info = _json.load(f)
+                info["topic"] = topic
+                with open(info_path, "w") as f:
+                    _json.dump(info, f, ensure_ascii=False)
+        else:
+            topic = _read_topic(task_dir)
+        make_title_image(topic, task_dir)
+        make_blurred_background(cover_path, "deep_blue", task_dir)
+    except Exception as e:
+        raise HTTPException(status_code=500, detail=f"标题生成失败: {e}")
+
     # 重新合成视频
     try:
         compose_video(
@@ -216,6 +287,11 @@ def regenerate(req: RegenerateRequest) -> RegenerateResponse:
         )
     except Exception as e:
         raise HTTPException(status_code=500, detail=f"视频合成失败: {e}")
+
+    # 保存修改后的文稿
+    import json as _json
+    with open(os.path.join(task_dir, "script.json"), "w") as f:
+        _json.dump(script_data, f, ensure_ascii=False)
 
     return RegenerateResponse(
         task_id=req.task_id,
