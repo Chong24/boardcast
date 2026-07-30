@@ -1,43 +1,45 @@
-import { useRef, useState } from 'react';
+import { useState } from 'react';
 
 interface Props {
   taskId: string;
   coverUrl: string;
   videoUrl: string;
   regenerating: boolean;
-  onChangeCover?: (file: File) => Promise<void>;
 }
 
 type TabKey = 'video' | 'cover';
 
-export function PreviewPanel({ taskId, coverUrl, videoUrl, regenerating, onChangeCover }: Props) {
+export function PreviewPanel({ taskId: _taskId, coverUrl, videoUrl, regenerating }: Props) {
   const [tab, setTab] = useState<TabKey>('video');
-  const [changingCover, setChangingCover] = useState(false);
-  const coverInputRef = useRef<HTMLInputElement>(null);
+  const [downloading, setDownloading] = useState(false);
 
-  // 视频地址加上时间戳避免缓存（重新合成后刷新）
-  const freshVideoUrl = `${videoUrl}?t=${Date.now()}`;
-  const freshCoverUrl = `${coverUrl}?t=${Date.now()}`;
+  // 后端返回的 URL 已经包含时间戳，直接使用即可
+  const freshVideoUrl = videoUrl;
+  const freshCoverUrl = coverUrl;
 
-  const handleCoverUpload = async (e: React.ChangeEvent<HTMLInputElement>) => {
-    const file = e.target.files?.[0];
-    if (!file || !onChangeCover) return;
-    if (!file.type.startsWith('image/')) {
-      alert('请选择图片文件');
-      return;
-    }
-    if (file.size > 10 * 1024 * 1024) {
-      alert('图片大小不能超过 10MB');
-      return;
-    }
-    setChangingCover(true);
+  const handleDownloadCover = async () => {
+    if (!freshCoverUrl || downloading) return;
+    setDownloading(true);
     try {
-      await onChangeCover(file);
+      // 从 URL 获取文件名（默认 cover.png）
+      const urlParts = freshCoverUrl.split('?')[0].split('/');
+      const filename = urlParts[urlParts.length - 1] || 'cover.png';
+      const response = await fetch(freshCoverUrl);
+      if (!response.ok) throw new Error('下载失败');
+      const blob = await response.blob();
+      const url = window.URL.createObjectURL(blob);
+      const a = document.createElement('a');
+      a.href = url;
+      a.download = filename;
+      document.body.appendChild(a);
+      a.click();
+      window.URL.revokeObjectURL(url);
+      document.body.removeChild(a);
     } catch (err) {
-      console.error('更换封面失败', err);
+      console.error('下载封面失败', err);
+      alert('下载失败，请重试');
     } finally {
-      setChangingCover(false);
-      if (coverInputRef.current) coverInputRef.current.value = '';
+      setDownloading(false);
     }
   };
 
@@ -62,12 +64,10 @@ export function PreviewPanel({ taskId, coverUrl, videoUrl, regenerating, onChang
       </div>
       <div className="preview-content">
         {tab === 'video' ? (
-          regenerating || changingCover ? (
+          regenerating ? (
             <div style={{ padding: '40px', color: 'var(--text-secondary)' }}>
               <div className="spinner" />
-              <p style={{ marginTop: 16 }}>
-                {changingCover ? '正在更换封面...' : '正在重新合成视频...'}
-              </p>
+              <p style={{ marginTop: 16 }}>正在重新合成视频...</p>
             </div>
           ) : (
             <video
@@ -82,29 +82,24 @@ export function PreviewPanel({ taskId, coverUrl, videoUrl, regenerating, onChang
         ) : (
           <div className="cover-tab-content">
             <div className="cover-tab-image">
-              {changingCover ? (
+              {downloading ? (
                 <div className="cover-loading">
                   <div className="spinner" />
-                  <p>正在处理新封面...</p>
+                  <p>正在准备下载...</p>
                 </div>
               ) : (
                 <img src={freshCoverUrl} alt="封面预览" />
               )}
             </div>
             <div className="cover-tab-actions">
-              <input
-                ref={coverInputRef}
-                type="file"
-                accept="image/*"
-                id="panel-cover-upload"
-                onChange={handleCoverUpload}
-                disabled={regenerating || changingCover}
-                style={{ display: 'none' }}
-              />
-              <label htmlFor="panel-cover-upload" className="btn btn-secondary">
-                更换封面
-              </label>
-              <p className="hint">上传新图片，自动替换视频中的封面和背景</p>
+              <button
+                className="btn btn-secondary"
+                onClick={handleDownloadCover}
+                disabled={regenerating || downloading || !freshCoverUrl}
+              >
+                {downloading ? '下载中...' : '下载封面'}
+              </button>
+              <p className="hint">下载高清封面图片至本地，可用于各平台发布</p>
             </div>
           </div>
         )}

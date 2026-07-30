@@ -1,4 +1,5 @@
 """API 路由：/generate /regenerate /generate-demo /templates。"""
+import json
 import os
 import uuid
 from typing import List, Optional
@@ -9,6 +10,8 @@ from api.schemas import (
     DialogueItem,
     GenerateRequest,
     GenerateResponse,
+    KnowledgeCardRequest,
+    KnowledgeCardResponse,
     RegenerateRequest,
     RegenerateResponse,
     SelectTopicResponse,
@@ -22,11 +25,12 @@ from services.tts_engine import synthesize
 from services.cover_maker import (
     list_templates,
     make_blurred_background,
+    make_knowledge_card,
     make_square_cover,
     make_title_image,
     prepare_custom_cover,
 )
-from services.video_composer import compose_video
+from services.landscape_renderer import render_broadcast_landscape
 
 router = APIRouter(prefix="/api")
 
@@ -61,6 +65,7 @@ def _run_pipeline(
     script_data: List[dict],
     template_id: str = "deep_blue",
     custom_cover_file: Optional[UploadFile] = None,
+    episode_number: int | None = None,
 ) -> GenerateResponse:
     """统一的生成流水线：封面 → TTS → 视频。
 
@@ -68,8 +73,9 @@ def _run_pipeline(
         task_id: 任务 ID
         topic: 主题
         script_data: 对话文稿列表
-        template_id: 模板 ID（无自定义封面时使用）
+        template_id: 模板 ID（无自定义封面时使用，已废弃保留兼容）
         custom_cover_file: 自定义封面图（可选，有则优先使用）
+        episode_number: 期数（如 12 → vol.12），缺省时自动递增
 
     Returns:
         GenerateResponse
@@ -77,21 +83,16 @@ def _run_pipeline(
     task_dir = _ensure_task_dir(task_id)
     script = [DialogueItem(speaker=d["speaker"], text=d["text"]) for d in script_data]
 
-    # 1. 封面生成：优先使用用户上传的自定义封面
+    # 1. 封面生成：用 Remotion PodcastCover 模板渲染高审美封面（1080×1080）
+    #    只换期数+主题，其余固定。替代旧的 PIL make_square_cover。
     try:
-        if custom_cover_file:
-            # 保存原始上传文件
-            raw_path = os.path.join(task_dir, "cover_raw.jpg")
-            with open(raw_path, "wb") as f:
-                f.write(custom_cover_file.file.read())
-            # 处理为标准正方形圆角封面
-            square_cover_path = prepare_custom_cover(raw_path, task_dir)
-        else:
-            square_cover_path = make_square_cover(topic, template_id, task_dir)
-
-        # 模糊背景 + 标题图
-        make_blurred_background(square_cover_path, template_id, task_dir)
-        make_title_image(topic, task_dir)
+        from services.landscape_renderer import render_podcast_cover
+        square_cover_path = render_podcast_cover(
+            topic=topic,
+            episode_number=episode_number,
+            title_highlight=[],  # 可后续从标题自动提取
+            output_dir=task_dir,
+        )
     except Exception as e:
         raise HTTPException(status_code=500, detail=f"封面生成失败: {e}")
 
@@ -101,21 +102,23 @@ def _run_pipeline(
     except Exception as e:
         raise HTTPException(status_code=500, detail=f"TTS 合成失败: {e}")
 
-    # 3. 视频合成
+    # 3. 渲染横屏播客视频（BroadcastLandscape 自包含：固定开头 + 固定首页正文 + 音轨）
+    final_output_path = os.path.join(task_dir, "output.mp4")
     try:
-        compose_video(
-            cover_path=square_cover_path,
-            audio_path=os.path.join(task_dir, "audio.mp3"),
-            srt_path=os.path.join(task_dir, "subtitle.srt"),
-            output_dir=task_dir,
+        render_broadcast_landscape(
+            topic=topic,
             segments=segments,
+            audio_path=os.path.join(task_dir, "audio.mp3"),
+            task_dir=task_dir,
+            task_id=task_id,
+            episode_number=episode_number,
         )
     except Exception as e:
         raise HTTPException(status_code=500, detail=f"视频合成失败: {e}")
 
     # 保存任务元信息（供后续换封面、恢复文稿等操作使用）
     import json as _json
-    info = {"topic": topic, "template_id": template_id}
+    info = {"topic": topic, "template_id": template_id, "episode_number": episode_number}
     with open(os.path.join(task_dir, "info.json"), "w") as f:
         _json.dump(info, f, ensure_ascii=False)
     with open(os.path.join(task_dir, "segments.json"), "w") as f:
@@ -182,22 +185,30 @@ def select_topic_endpoint() -> SelectTopicResponse:
 
 @router.post("/generate", response_model=GenerateResponse)
 def generate(req: GenerateRequest) -> GenerateResponse:
-    """全流程生成：主题 → 文稿 → TTS → 封面 → 视频。"""
+    """全流程生成：主题 → 文稿 → TTS → 封面 → 视频。
+    
+    如果传入了 script 参数，则直接使用用户提供的文稿；
+    否则调用大模型生成文稿。
+    """
     task_id = uuid.uuid4().hex[:12]
 
-    # 生成对话文稿
-    try:
-        script_data = generate_script(req.topic)
-    except Exception as e:
-        raise HTTPException(status_code=500, detail=f"文稿生成失败: {e}")
+    # 使用用户提供的文稿，或调用大模型生成
+    if req.script and len(req.script) > 0:
+        script_data = [{"speaker": d.speaker, "text": d.text} for d in req.script]
+    else:
+        try:
+            script_data = generate_script(req.topic)
+        except Exception as e:
+            raise HTTPException(status_code=500, detail=f"文稿生成失败: {e}")
 
-    return _run_pipeline(task_id, req.topic, script_data, req.template_id or "deep_blue")
+    return _run_pipeline(task_id, req.topic, script_data, req.template_id or "deep_blue", episode_number=req.episode_number)
 
 
 @router.post("/generate-with-cover", response_model=GenerateResponse)
 def generate_with_cover(
     topic: str = Form(..., min_length=1, max_length=200),
     template_id: str = Form(default="deep_blue"),
+    episode_number: int | None = Form(default=None),
     cover_image: UploadFile = File(...),
 ) -> GenerateResponse:
     """全流程生成（带自定义封面）：主题 + 上传封面图 → 文稿 → TTS → 视频。"""
@@ -209,15 +220,17 @@ def generate_with_cover(
     except Exception as e:
         raise HTTPException(status_code=500, detail=f"文稿生成失败: {e}")
 
-    return _run_pipeline(task_id, topic, script_data, template_id, cover_image)
+    return _run_pipeline(task_id, topic, script_data, template_id, cover_image, episode_number=episode_number)
 
 
 @router.post("/generate-demo", response_model=GenerateResponse)
-def generate_demo() -> GenerateResponse:
+def generate_demo(
+    episode_number: int | None = None,
+) -> GenerateResponse:
     """示例数据生成：用预设文稿走完整流程（跳过 LLM），用于体验效果。"""
     task_id = uuid.uuid4().hex[:12]
     script_data = [{"speaker": d["speaker"], "text": d["text"]} for d in DEMO_SCRIPT]
-    return _run_pipeline(task_id, DEMO_TOPIC, script_data, "deep_blue")
+    return _run_pipeline(task_id, DEMO_TOPIC, script_data, "deep_blue", episode_number=episode_number)
 
 
 @router.post("/generate-demo-with-cover", response_model=GenerateResponse)
@@ -276,14 +289,24 @@ def regenerate(req: RegenerateRequest) -> RegenerateResponse:
     except Exception as e:
         raise HTTPException(status_code=500, detail=f"标题生成失败: {e}")
 
-    # 重新合成视频
+    # 重新合成横屏播客视频（封面保持不变，仅重渲染 BroadcastLandscape）
+    final_output_path = os.path.join(task_dir, "output.mp4")
+    # 期数优先级：请求参数 > info.json 持久值 > None（自动递增）
+    _ep = req.episode_number
+    if _ep is None:
+        try:
+            with open(os.path.join(task_dir, "info.json"), "r") as f:
+                _ep = json.load(f).get("episode_number")
+        except Exception:
+            pass
     try:
-        compose_video(
-            cover_path=cover_path,
-            audio_path=os.path.join(task_dir, "audio.mp3"),
-            srt_path=os.path.join(task_dir, "subtitle.srt"),
-            output_dir=task_dir,
+        render_broadcast_landscape(
+            topic=topic,
             segments=segments,
+            audio_path=os.path.join(task_dir, "audio.mp3"),
+            task_dir=task_dir,
+            task_id=req.task_id,
+            episode_number=_ep,
         )
     except Exception as e:
         raise HTTPException(status_code=500, detail=f"视频合成失败: {e}")
@@ -348,14 +371,23 @@ def change_cover(
     except Exception as e:
         raise HTTPException(status_code=500, detail=f"背景生成失败: {e}")
 
-    # 3. 重新合成视频（音频/字幕不变）
+    # 3. 重新渲染横屏播客视频（封面仅用于左侧缩略图，BroadcastLandscape 开头用动态今日封面）
+    final_output_path = os.path.join(task_dir, "output.mp4")
+    # 从 info.json 读取原始期数（保持不变）
+    _ep_cc = None
     try:
-        compose_video(
-            cover_path=square_cover_path,
-            audio_path=audio_path,
-            srt_path=srt_path,
-            output_dir=task_dir,
+        with open(os.path.join(task_dir, "info.json"), "r") as f:
+            _ep_cc = json.load(f).get("episode_number")
+    except Exception:
+        pass
+    try:
+        render_broadcast_landscape(
+            topic=topic,
             segments=segments,
+            audio_path=audio_path,
+            task_dir=task_dir,
+            task_id=task_id,
+            episode_number=_ep_cc,
         )
     except Exception as e:
         raise HTTPException(status_code=500, detail=f"视频合成失败: {e}")
@@ -364,6 +396,22 @@ def change_cover(
         task_id=task_id,
         video_url=_public_url(task_id, "output.mp4"),
         segments=segments,
+    )
+
+
+@router.get("/download-cover/{task_id}")
+def download_cover(task_id: str):
+    """下载任务的高清封面图片（PodcastCover 模板渲染的 1080×1080 PNG）。"""
+    from fastapi.responses import FileResponse
+
+    task_dir = os.path.join(OUTPUT_DIR, task_id)
+    cover_path = os.path.join(task_dir, "cover_square.png")
+    if not os.path.exists(cover_path):
+        raise HTTPException(status_code=404, detail=f"任务 {task_id} 的封面不存在")
+    return FileResponse(
+        cover_path,
+        media_type="image/png",
+        filename=f"podcast-cover-{task_id}.png",
     )
 
 
@@ -379,3 +427,101 @@ def _read_topic(task_dir: str) -> str:
         except Exception:
             pass
     return "每日博客"
+
+
+def _read_template_id(task_dir: str) -> str:
+    """从任务目录读取模板ID（优先 info.json，兜底用 deep_blue）。"""
+    import json
+    info_path = os.path.join(task_dir, "info.json")
+    if os.path.exists(info_path):
+        try:
+            with open(info_path, "r") as f:
+                data = json.load(f)
+                return data.get("template_id", "deep_blue")
+        except Exception:
+            pass
+    return "deep_blue"
+
+
+@router.post("/generate-card", response_model=KnowledgeCardResponse)
+def generate_card(req: KnowledgeCardRequest) -> KnowledgeCardResponse:
+    """生成知识卡片 PNG（公司故事卡样式）。
+
+    接收结构化数据，渲染为与预览样式 1:1 一致的卡片图片。
+    """
+    task_id = uuid.uuid4().hex[:12]
+    task_dir = _ensure_task_dir(task_id)
+
+    try:
+        # 转换时间线事件
+        events = [
+            {"emoji": e.emoji, "label": e.label, "year": e.year, "style": e.style}
+            for e in req.timeline_events
+        ]
+
+        card_path = make_knowledge_card(
+            category=req.category,
+            hot_count=req.hot_count,
+            company_name=req.company_name,
+            country=req.country,
+            section_title=req.section_title,
+            body_text=req.body_text,
+            timeline_events=events,
+            output_dir=task_dir,
+            filename="knowledge_card.png",
+        )
+
+        return KnowledgeCardResponse(
+            card_url=_public_url(task_id, "knowledge_card.png"),
+        )
+    except Exception as e:
+        raise HTTPException(status_code=500, detail=f"知识卡片生成失败: {e}")
+
+
+@router.post("/generate-card-demo", response_model=KnowledgeCardResponse)
+def generate_card_demo() -> KnowledgeCardResponse:
+    """示例：生成 Wirecard 知识卡片（用于快速测试样式效果）。"""
+    task_id = uuid.uuid4().hex[:12]
+    task_dir = _ensure_task_dir(task_id)
+
+    demo_body = (
+        "Wirecard promised to be Europe's answer to PayPal—a full-"
+        "stack payment processor and financial services platform that "
+        "would power the digital economy. It offered merchants "
+        "payment processing, risk management, issuing services, and "
+        "banking infrastructure. The psychological hook was "
+        "powerful: a German company with supposed Teutonic "
+        "engineering rigor and compliance standards, competing "
+        "against American tech giants. For investors, it represented "
+        "the rare European fintech unicorn that could challenge "
+        "Silicon Valley's dominance in payments. The narrative was "
+        "intoxicating—a DAX-30 company valued at €24 billion at its "
+        "peak, processing billions in transactions, with blue-chip "
+        "clients and partnerships with Visa and Mastercard. It was the "
+        "pride of German tech, proof that Europe could build world-"
+        "class fintech infrastructure."
+    )
+
+    timeline_events = [
+        {"emoji": "🌱", "label": "上升", "year": "2015", "style": "up"},
+        {"emoji": "📉", "label": "转折", "year": "2020", "style": "down"},
+    ]
+
+    try:
+        card_path = make_knowledge_card(
+            category="Financial & Fintech",
+            hot_count=1155,
+            company_name="Wirecard",
+            country="德国",
+            section_title="价值主张",
+            body_text=demo_body,
+            timeline_events=timeline_events,
+            output_dir=task_dir,
+            filename="knowledge_card.png",
+        )
+
+        return KnowledgeCardResponse(
+            card_url=_public_url(task_id, "knowledge_card.png"),
+        )
+    except Exception as e:
+        raise HTTPException(status_code=500, detail=f"示例卡片生成失败: {e}")

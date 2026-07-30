@@ -1,6 +1,13 @@
 # 生成的视频和图片产物
 backend/output/
 backend/cover_output/
+final/
+
+# Remotion 中间产物
+remotion-opening/final-old-*/
+remotion-opening/frames/
+remotion-opening/out/
+remotion-opening/public/
 
 # Python 缓存
 __pycache__/
@@ -29,3 +36,10 @@ Thumbs.db
 
 # Trae
 .trae/
+
+# WorkBuddy
+.workbuddy/
+
+# 测试文件
+test_remotion_integration.py
+segments_vol01.json

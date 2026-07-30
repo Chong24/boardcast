@@ -23,8 +23,9 @@ export async function generateVideo(req: GenerateRequest): Promise<GenerateRespo
   return res.data;
 }
 
-export async function generateDemoVideo(): Promise<GenerateResponse> {
-  const res = await api.post<GenerateResponse>('/generate-demo');
+export async function generateDemoVideo(episodeNumber?: number): Promise<GenerateResponse> {
+  const params = episodeNumber ? { episode_number: episodeNumber } : {};
+  const res = await api.post<GenerateResponse>('/generate-demo', params);
   return res.data;
 }
 
@@ -43,12 +44,12 @@ export async function generateDemoWithCover(
 
 export async function generateVideoWithCover(
   topic: string,
-  templateId: string,
+  episodeNumber: number | undefined,
   coverFile: File,
 ): Promise<GenerateResponse> {
   const formData = new FormData();
   formData.append('topic', topic);
-  formData.append('template_id', templateId);
+  if (episodeNumber) formData.append('episode_number', String(episodeNumber));
   formData.append('cover_image', coverFile);
   const res = await api.post<GenerateResponse>('/generate-with-cover', formData, {
     headers: { 'Content-Type': 'multipart/form-data' },

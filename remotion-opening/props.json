@@ -1,0 +1,50 @@
+{
+  "channelName": "普通人的播客",
+  "handle": "普通人的播客",
+  "tagline": "每天一个真问题",
+  "covers": [
+    {
+      "title": "为什么越努力越焦虑",
+      "subtitle": "普通人的内耗真相",
+      "emoji": "🌀",
+      "from": "#5b6bff",
+      "to": "#3a2f8f"
+    },
+    {
+      "title": "30 岁该不该换行",
+      "subtitle": "人生第二曲线",
+      "emoji": "🌅",
+      "from": "#ff8a5b",
+      "to": "#ff5e7a"
+    },
+    {
+      "title": "AI 会不会抢走我的工作",
+      "subtitle": "普通人的生存指南",
+      "emoji": "🤖",
+      "from": "#4f8cff",
+      "to": "#2b5fd6"
+    },
+    {
+      "title": "攒钱还是搞钱",
+      "subtitle": "钱包保卫战",
+      "emoji": "💰",
+      "from": "#ffc24b",
+      "to": "#ff8a3d"
+    },
+    {
+      "title": "独居是自由还是孤独",
+      "subtitle": "一个人的生活",
+      "emoji": "🌿",
+      "from": "#3fcf9b",
+      "to": "#1f9e8f"
+    }
+  ],
+  "todayIndex": 2,
+  "accent": "#4f8cff",
+  "gradientFrom": "#10122a",
+  "gradientTo": "#070710",
+  "avatar": "🎙️",
+  "episodeNumber": 12,
+  "tags": ["个人观点·仅供参考", "认知觉醒 | 提升自己 | 思维模式"],
+  "durationInFrames": 240
+}

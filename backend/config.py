@@ -21,6 +21,7 @@ TEMPLATES_DIR = os.path.join(ASSETS_DIR, "templates")
 FONTS_DIR = os.path.join(ASSETS_DIR, "fonts")
 OUTPUT_DIR = os.path.join(BASE_DIR, "output")
 
-VIDEO_WIDTH = 1080
-VIDEO_HEIGHT = 1920
-COVER_HEIGHT = 1440
+# 横屏播客视频（1920×1080），与 Remotion BroadcastLandscape 一致
+VIDEO_WIDTH = 1920
+VIDEO_HEIGHT = 1080
+COVER_HEIGHT = 1080

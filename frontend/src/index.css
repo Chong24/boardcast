@@ -74,7 +74,8 @@ body {
   align-items: stretch;
 }
 
-.input-row input[type='text'] {
+.input-row input[type='text'],
+.input-row input[type='number'] {
   flex: 1;
   background: var(--bg-secondary);
   border: 1px solid var(--border);
@@ -85,14 +86,22 @@ body {
   transition: border-color 0.2s;
 }
 
-.input-row input[type='text']:focus {
+.input-row input[type='text']:focus,
+.input-row input[type='number']:focus {
   outline: none;
   border-color: var(--accent);
   box-shadow: 0 0 0 3px var(--accent-light);
 }
 
-.input-row input[type='text']::placeholder {
+.input-row input[type='text']::placeholder,
+.input-row input[type='number']::placeholder {
   color: var(--text-muted);
+}
+
+/* 期数输入框不需要 flex:1，固定宽度 */
+.input-row input[type='number'] {
+  flex: none;
+  width: 140px;
 }
 
 .input-row select {
@@ -239,6 +248,42 @@ body {
   border: 1px dashed var(--border);
   border-radius: var(--radius);
   padding: 14px 18px;
+}
+
+/* 自定义文稿输入框 */
+.script-input-box {
+  flex: 1;
+  display: flex;
+  flex-direction: column;
+  gap: 10px;
+  background: var(--bg-secondary);
+  border: 1px dashed var(--border);
+  border-radius: var(--radius);
+  padding: 14px 18px;
+}
+
+.script-input-box textarea {
+  width: 100%;
+  background: var(--bg-primary);
+  border: 1px solid var(--border);
+  border-radius: var(--radius-sm);
+  padding: 12px 14px;
+  font-size: 14px;
+  line-height: 1.6;
+  color: var(--text-primary);
+  resize: vertical;
+  min-height: 100px;
+  font-family: inherit;
+}
+
+.script-input-box textarea:focus {
+  outline: none;
+  border-color: var(--accent);
+  box-shadow: 0 0 0 3px var(--accent-light);
+}
+
+.script-input-box textarea::placeholder {
+  color: var(--text-muted);
 }
 
 .cover-upload-box input[type='file'] {

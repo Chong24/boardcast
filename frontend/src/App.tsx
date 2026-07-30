@@ -1,73 +1,96 @@
-import { useEffect, useRef, useState } from 'react';
+import { useEffect, useState } from 'react';
 import { ScriptEditor } from './components/ScriptEditor';
 import { PreviewPanel } from './components/PreviewPanel';
 import {
-  fetchTemplates,
   generateVideo,
-  generateVideoWithCover,
   generateDemoVideo,
-  generateDemoWithCover,
   regenerateVideo,
-  changeCover,
   selectTopic,
 } from './api/client';
 import type {
   DialogueItem,
   GenerateResponse,
-  TemplateItem,
 } from './types';
 
 type Phase = 'idle' | 'generating' | 'done' | 'error';
 
 export default function App() {
   const [topic, setTopic] = useState('');
-  const [templates, setTemplates] = useState<TemplateItem[]>([]);
-  const [templateId, setTemplateId] = useState('deep_blue');
+  const [episodeNumber, setEpisodeNumber] = useState<number | ''>('');
   const [phase, setPhase] = useState<Phase>('idle');
   const [error, setError] = useState('');
   const [result, setResult] = useState<GenerateResponse | null>(null);
   const [regenerating, setRegenerating] = useState(false);
-  const [coverFile, setCoverFile] = useState<File | null>(null);
-  const [coverPreview, setCoverPreview] = useState<string | null>(null);
+  const [customScriptText, setCustomScriptText] = useState('');
+  const [customScript, setCustomScript] = useState<DialogueItem[] | null>(null);
   const [selectingTopic, setSelectingTopic] = useState(false);
   const [selectedTopicInfo, setSelectedTopicInfo] = useState<{ title: string; reason: string; angle: string } | null>(null);
-  const coverInputRef = useRef<HTMLInputElement>(null);
 
-  const handleCoverChange = (e: React.ChangeEvent<HTMLInputElement>) => {
-    const file = e.target.files?.[0];
-    if (!file) return;
-    if (!file.type.startsWith('image/')) {
-      alert('请选择图片文件');
-      return;
+  /** 将大段文本拆分为字幕友好的短句（按标点断句 + 字数控制） */
+  const splitForSubtitles = (text: string): DialogueItem[] => {
+    const cleaned = text
+      .replace(/\r\n/g, '\n')
+      .replace(/[ \t]+/g, ' ')
+      .trim();
+    if (!cleaned) return [];
+
+    // 按中英文句末标点分割：。！？；!?;
+    const sentences = cleaned.split(/(?<=[。！？；!?;])\s*/).filter(s => s.trim());
+
+    const result: DialogueItem[] = [];
+    let speaker: 'A' | 'B' = 'A';
+
+    for (const raw of sentences) {
+      const trimmed = raw.trim();
+      if (!trimmed) continue;
+
+      // 单句过长（>35字）按逗号/分号二次拆分
+      if (trimmed.length > 35) {
+        const subParts = trimmed.split(/(?<=[，,、；;])\s*/).filter(s => s.trim());
+        for (const sub of subParts) {
+          const s = sub.trim();
+          if (!s) continue;
+          // 二次拆后仍超长则强制截断（保留整句不截断词）
+          if (s.length > 40) {
+            // 按每段最多 20 字截断
+            for (let i = 0; i < s.length; i += 20) {
+              const chunk = s.slice(i, i + 20).trim();
+              if (chunk) {
+                result.push({ speaker, text: chunk });
+                speaker = speaker === 'A' ? 'B' : 'A';
+              }
+            }
+          } else {
+            result.push({ speaker, text: s });
+            speaker = speaker === 'A' ? 'B' : 'A';
+          }
+        }
+      } else {
+        result.push({ speaker, text: trimmed });
+        speaker = speaker === 'A' ? 'B' : 'A';
+      }
     }
-    if (file.size > 10 * 1024 * 1024) {
-      alert('图片大小不能超过 10MB');
-      return;
-    }
-    setCoverFile(file);
-    const reader = new FileReader();
-    reader.onload = (ev) => setCoverPreview(ev.target?.result as string);
-    reader.readAsDataURL(file);
+
+    return result;
   };
 
-  const clearCover = () => {
-    setCoverFile(null);
-    setCoverPreview(null);
-    if (coverInputRef.current) coverInputRef.current.value = '';
+  const handleCustomScriptConfirm = () => {
+    if (!customScriptText.trim()) return;
+    const segments = splitForSubtitles(customScriptText);
+    if (segments.length === 0) {
+      alert('未能识别有效文本内容');
+      return;
+    }
+    setCustomScript(segments);
+    localStorage.setItem('script_draft', JSON.stringify(segments));
+  };
+
+  const clearCustomScript = () => {
+    setCustomScriptText('');
+    setCustomScript(null);
   };
 
   useEffect(() => {
-    fetchTemplates()
-      .then(setTemplates)
-      .catch(() => {
-        // 模板加载失败时使用默认值
-        setTemplates([
-          { id: 'deep_blue', name: '深蓝专业' },
-          { id: 'warm_orange', name: '暖橙活力' },
-          { id: 'forest_green', name: '森林自然' },
-        ]);
-      });
-
     // 从本地存储恢复上次生成的结果
     const saved = localStorage.getItem('last_video_result');
     if (saved) {
@@ -112,9 +135,13 @@ export default function App() {
     setPhase('generating');
     setError('');
     try {
-      const res = coverFile
-        ? await generateVideoWithCover(topic.trim(), templateId, coverFile)
-        : await generateVideo({ topic: topic.trim(), template_id: templateId });
+      // 优先使用自定义文稿（用户粘贴拆分的），否则由后端 LLM 生成
+      const scriptPayload = customScript || undefined;
+      const res = await generateVideo({
+        topic: topic.trim(),
+        episode_number: episodeNumber || undefined,
+        script: scriptPayload,
+      });
       localStorage.removeItem('script_draft');
       localStorage.removeItem('last_video_result');
       setResult(res);
@@ -131,9 +158,7 @@ export default function App() {
     setError('');
     setTopic('AI 如何改变内容创作');
     try {
-      const res = coverFile
-        ? await generateDemoWithCover(coverFile, 'AI 如何改变内容创作')
-        : await generateDemoVideo();
+      const res = await generateDemoVideo(episodeNumber || undefined);
       localStorage.removeItem('script_draft');
       localStorage.removeItem('last_video_result');
       setResult(res);
@@ -150,7 +175,7 @@ export default function App() {
     setRegenerating(true);
     setError('');
     try {
-      const res = await regenerateVideo({ task_id: result.task_id, script, topic });
+      const res = await regenerateVideo({ task_id: result.task_id, script, topic, episode_number: episodeNumber || undefined });
       setResult((prev) =>
         prev
           ? { ...prev, video_url: res.video_url, segments: res.segments, script, topic }
@@ -161,28 +186,6 @@ export default function App() {
       setError(typeof msg === 'string' ? msg : JSON.stringify(msg));
     } finally {
       setRegenerating(false);
-    }
-  };
-
-  const handleChangeCover = async (file: File) => {
-    if (!result) return;
-    setError('');
-    try {
-      const res = await changeCover(result.task_id, file);
-      setResult((prev) =>
-        prev
-          ? {
-              ...prev,
-              cover_url: `/api/output/${prev.task_id}/cover_square.png?t=${Date.now()}`,
-              video_url: res.video_url,
-              segments: res.segments,
-            }
-          : prev
-      );
-    } catch (e: any) {
-      const msg = e?.response?.data?.detail || e?.message || '更换封面失败';
-      setError(typeof msg === 'string' ? msg : JSON.stringify(msg));
-      throw e;
     }
   };
 
@@ -227,17 +230,15 @@ export default function App() {
             placeholder="输入博客主题，如「AI 如何改变内容创作」"
             disabled={phase === 'generating'}
           />
-          <select
-            value={templateId}
-            onChange={(e) => setTemplateId(e.target.value)}
+          <input
+            type="number"
+            value={episodeNumber}
+            onChange={(e) => setEpisodeNumber(e.target.value ? Number(e.target.value) : '')}
+            onKeyDown={handleKeyDown}
+            placeholder="期数（如 12）"
             disabled={phase === 'generating'}
-          >
-            {templates.map((t) => (
-              <option key={t.id} value={t.id}>
-                {t.name}
-              </option>
-            ))}
-          </select>
+            min={1}
+          />
           <button
             className="btn"
             onClick={handleGenerate}
@@ -251,7 +252,7 @@ export default function App() {
             disabled={phase === 'generating'}
             title="用预设文稿测试视频生成流程（无需 LLM API Key）"
           >
-            {coverFile ? '示例测试（用自定义封面）' : '示例测试'}
+            {customScript ? '示例测试（用自定义文稿）' : '示例测试'}
           </button>
           <button
             className="btn btn-accent"
@@ -283,41 +284,60 @@ export default function App() {
           </div>
         )}
 
-        {/* 自定义封面上传区 */}
+        {/* 自定义文稿输入区 */}
         <div className="cover-upload">
-          <div className="cover-upload-label">自定义封面</div>
-          {coverPreview ? (
-            <div className="cover-preview">
-              <img src={coverPreview} alt="封面预览" />
+          <div className="cover-upload-label">自定义文稿</div>
+          {customScript ? (
+            <div className="cover-preview" style={{ alignItems: 'center', gap: 12 }}>
+              <span style={{ color: 'var(--text-secondary)', fontSize: 13 }}>
+                已拆分为 {customScript.length} 条字幕
+              </span>
               <button
                 className="btn btn-small btn-danger"
-                onClick={clearCover}
+                onClick={clearCustomScript}
                 disabled={phase === 'generating'}
               >
-                更换封面
+                清除重填
               </button>
             </div>
           ) : (
-            <div className="cover-upload-box">
-              <input
-                ref={coverInputRef}
-                type="file"
-                accept="image/*"
-                onChange={handleCoverChange}
+            <div className="script-input-box">
+              <textarea
+                value={customScriptText}
+                onChange={(e) => setCustomScriptText(e.target.value)}
+                placeholder="粘贴你的播客文稿/文章内容，点击确定后自动拆分成字幕短句..."
                 disabled={phase === 'generating'}
-                id="cover-upload-input"
+                rows={5}
               />
-              <label htmlFor="cover-upload-input" className="cover-upload-btn">
-                <span className="plus">+</span>
-                <span>上传封面图</span>
-              </label>
-              <p>支持 JPG/PNG，自动裁剪为正方形（最大 10MB）</p>
+              <button
+                className="btn btn-accent"
+                onClick={handleCustomScriptConfirm}
+                disabled={phase === 'generating' || !customScriptText.trim()}
+                style={{ flexShrink: 0, alignSelf: 'flex-end' }}
+              >
+                确定拆分
+              </button>
             </div>
           )}
         </div>
       </div>
 
       {error && <div className="error-box">{error}</div>}
+
+      {/* 自定义文稿拆分后立即显示编辑器（生成前可预览/调整） */}
+      {customScript && phase !== 'done' && (
+        <div className="result">
+          <ScriptEditor
+            key="custom-preview"
+            script={customScript}
+            onRegenerate={(script) => {
+              setCustomScript(script);
+              handleGenerate();
+            }}
+            regenerating={regenerating}
+          />
+        </div>
+      )}
 
       {phase === 'generating' && (
         <div className="status">
@@ -339,7 +359,6 @@ export default function App() {
             coverUrl={result.cover_url}
             videoUrl={result.video_url}
             regenerating={regenerating}
-            onChangeCover={handleChangeCover}
           />
         </div>
       )}

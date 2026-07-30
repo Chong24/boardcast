@@ -1,0 +1,242 @@
+<!DOCTYPE html>
+<html lang="zh-CN">
+<head>
+  <meta charset="UTF-8">
+  <meta name="viewport" content="width=device-width, initial-scale=1.0">
+  <title>开场动画预览 · 普通人的播客</title>
+  <style>
+    :root {
+      --bg-from: #10122a;
+      --bg-to: #070710;
+      --accent: #4f8cff;
+      --text: #fff;
+      --muted: rgba(255,255,255,0.55);
+    }
+    * { box-sizing: border-box; }
+    body {
+      margin: 0;
+      background: #0a0a0f;
+      font-family: 'PingFang SC','Microsoft YaHei','Hiragino Sans GB',sans-serif;
+      color: var(--text);
+      display: flex;
+      justify-content: center;
+      padding: 40px 20px;
+    }
+    .phone {
+      width: 375px;
+      height: 667px;
+      border-radius: 36px;
+      overflow: hidden;
+      background: linear-gradient(180deg, var(--bg-from) 0%, #111116 55%, var(--bg-to) 100%);
+      position: relative;
+      box-shadow: 0 30px 90px rgba(0,0,0,0.7);
+    }
+
+    .tags {
+      position: absolute;
+      top: 30px;
+      left: 0;
+      right: 0;
+      display: flex;
+      justify-content: space-between;
+      padding: 0 28px;
+      font-size: 12px;
+      font-weight: 600;
+      color: rgba(255,255,255,0.55);
+      letter-spacing: 0.5px;
+    }
+
+    .header {
+      position: absolute;
+      top: 62px;
+      left: 0;
+      right: 0;
+      display: flex;
+      flex-direction: column;
+      align-items: center;
+    }
+    .avatar {
+      width: 52px;
+      height: 52px;
+      border-radius: 50%;
+      background: linear-gradient(145deg, rgba(255,255,255,0.14), rgba(255,255,255,0.05));
+      border: 2px solid var(--accent)66;
+      display: flex;
+      align-items: center;
+      justify-content: center;
+      font-size: 28px;
+      box-shadow: 0 0 14px var(--accent)33;
+    }
+    .name { margin-top: 8px; font-size: 20px; font-weight: 900; letter-spacing: 0.5px; }
+    .handle { margin-top: 1px; font-size: 12px; font-weight: 600; color: var(--muted); }
+    .tagline { margin-top: 2px; font-size: 11px; color: rgba(255,255,255,0.42); }
+
+    .title-block {
+      position: absolute;
+      top: 188px;
+      left: 28px;
+      right: 28px;
+      text-align: center;
+    }
+    .vol { font-size: 14px; font-weight: 800; color: rgba(255,255,255,0.55); letter-spacing: 1.5px; }
+    .title {
+      margin-top: 4px;
+      font-size: 32px;
+      font-weight: 900;
+      line-height: 1.15;
+      text-shadow: 0 3px 16px rgba(0,0,0,0.5);
+    }
+    .title .accent { color: var(--accent); }
+
+    /* 中间横屏内容区（16:9） */
+    .content-area {
+      position: absolute;
+      top: 270px;
+      left: 26px;
+      width: 323px;
+      height: 182px;
+      border-radius: 14px;
+      overflow: hidden;
+      background: linear-gradient(135deg, #4f8cff55 0%, #070710 100%);
+      box-shadow: 0 10px 30px rgba(0,0,0,0.45), inset 0 0 0 1px rgba(255,255,255,0.08);
+      display: flex;
+      flex-direction: column;
+      align-items: center;
+      justify-content: center;
+    }
+    .content-area .emoji { font-size: 52px; margin-bottom: 6px; }
+    .content-area .topic { font-size: 22px; font-weight: 900; text-align: center; padding: 0 20px; line-height: 1.25; }
+    .content-area .sub { font-size: 12px; margin-top: 4px; color: rgba(255,255,255,0.75); }
+    .play-btn {
+      position: absolute;
+      bottom: 10px;
+      right: 10px;
+      width: 24px;
+      height: 24px;
+      border-radius: 50%;
+      background: rgba(0,0,0,0.45);
+      display: flex;
+      align-items: center;
+      justify-content: center;
+      font-size: 9px;
+    }
+
+    .subtitle {
+      position: absolute;
+      top: 470px;
+      left: 26px;
+      right: 26px;
+      font-size: 28px;
+      font-weight: 900;
+      line-height: 1.4;
+      text-align: center;
+      color: var(--text);
+      text-shadow: 0 2px 12px rgba(0,0,0,0.55);
+      min-height: 80px;
+      display: flex;
+      align-items: center;
+      justify-content: center;
+    }
+    .subtitle.hook { color: var(--accent); text-shadow: 0 0 12px var(--accent)66; }
+
+    .waveform {
+      position: absolute;
+      top: 575px;
+      left: 50%;
+      transform: translateX(-50%);
+      width: 240px;
+      height: 40px;
+      display: flex;
+      align-items: center;
+      justify-content: space-between;
+      gap: 3px;
+    }
+    .bar {
+      flex: 1;
+      height: 8px;
+      border-radius: 99px;
+      background: rgba(255,255,255,0.35);
+      animation: pulse 1.2s ease-in-out infinite;
+    }
+    .bar.center { background: linear-gradient(180deg, var(--accent), var(--accent)99); }
+    @keyframes pulse {
+      0%, 100% { transform: scaleY(1); }
+      50% { transform: scaleY(2.2); }
+    }
+
+    .controls {
+      position: absolute;
+      bottom: 12px;
+      left: 0;
+      right: 0;
+      text-align: center;
+      font-size: 11px;
+      color: rgba(255,255,255,0.35);
+    }
+  </style>
+</head>
+<body>
+  <div class="phone">
+    <div class="tags">
+      <span>个人观点·仅供参考</span>
+      <span>认知觉醒 | 提升自己 | 思维模式</span>
+    </div>
+
+    <div class="header">
+      <div class="avatar">🎙️</div>
+      <div class="name">普通人的播客</div>
+      <div class="handle">@普通人的播客</div>
+      <div class="tagline">每天一个真问题</div>
+    </div>
+
+    <div class="title-block">
+      <div class="vol">vol.12</div>
+      <div class="title">
+        <span>AI 会不会抢走</span><span class="accent">我的工作</span>
+      </div>
+    </div>
+
+    <!-- 横屏内容区 -->
+    <div class="content-area">
+      <div class="emoji">🤖</div>
+      <div class="topic">AI 会不会抢走我的工作</div>
+      <div class="sub">普通人的生存指南</div>
+      <div class="play-btn">▶</div>
+    </div>
+
+    <div class="subtitle hook" id="subtitle">先别划走，今天咱们聊一个扎心的问题</div>
+
+    <div class="waveform" id="waveform"></div>
+
+    <div class="controls">抖音横屏播放页：标签 / 博主 / 标题 / 横屏内容 / 字幕 / 波形</div>
+  </div>
+
+  <script>
+    const segs = [
+      { text: "先别划走，今天咱们聊一个扎心的问题", hook: true },
+      { text: "AI 会不会抢走我的工作", hook: false },
+      { text: "其实真正危险的，不是 AI 本身", hook: false },
+      { text: "而是那些先学会用 AI 的人", hook: false },
+      { text: "未来的职场，拼的不是谁更努力", hook: false },
+      { text: "而是谁更会把 AI 当同事", hook: false },
+      { text: "普通人最稳的活法，是让自己变得不好替代", hook: false },
+      { text: "这期视频，我尽量说点大实话", hook: false },
+    ];
+    const subtitleEl = document.getElementById('subtitle');
+    let idx = 0;
+    setInterval(() => {
+      idx = (idx + 1) % segs.length;
+      subtitleEl.textContent = segs[idx].text;
+      subtitleEl.className = 'subtitle' + (segs[idx].hook ? ' hook' : '');
+    }, 2800);
+
+    const wave = document.getElementById('waveform');
+    for (let i = 0; i < 32; i++) {
+      const b = document.createElement('div');
+      b.className = 'bar' + (i >= 12 && i <= 19 ? ' center' : '');
+      b.style.animationDelay = (i * 0.05) + 's';
+      wave.appendChild(b);
+    }
+  </script>
+</body>
+</html>

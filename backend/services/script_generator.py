@@ -9,7 +9,7 @@ import os
 import re
 from typing import List
 
-from openai import OpenAI
+import httpx
 
 from config import LLM_API_KEY, LLM_BASE_URL, LLM_MODEL
 
@@ -147,14 +147,23 @@ def generate_script(topic: str) -> List[dict]:
     system_prompt = _load_system_prompt()
     logger.info(f"Loaded system prompt (first 100 chars): {system_prompt[:100]}")
 
-    client = OpenAI(api_key=LLM_API_KEY, base_url=LLM_BASE_URL)
-    response = client.chat.completions.create(
-        model=LLM_MODEL,
-        messages=[
+    api_url = f"{LLM_BASE_URL}/chat/completions"
+    headers = {
+        "Content-Type": "application/json",
+        "Authorization": f"Bearer {LLM_API_KEY}",
+    }
+    payload = {
+        "model": LLM_MODEL,
+        "messages": [
             {"role": "system", "content": system_prompt},
             {"role": "user", "content": _build_user_prompt(topic)},
         ],
-        temperature=0.8,
-    )
-    content = response.choices[0].message.content or ""
+        "temperature": 0.8,
+    }
+
+    with httpx.Client(timeout=60) as client:
+        response = client.post(api_url, headers=headers, json=payload)
+        response.raise_for_status()
+        data = response.json()
+        content = data["choices"][0]["message"]["content"] or ""
     return _extract_json(content)

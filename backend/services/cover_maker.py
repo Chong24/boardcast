@@ -55,8 +55,8 @@ SQUARE_SIZE = 640          # 正方形封面边长（稍微缩小，给周围更
 COVER_RADIUS = 20          # 封面圆角
 COVER_Y = 260              # 封面顶部 Y 坐标
 TITLE_Y = 980              # 标题顶部 Y 坐标
-WAVEFORM_Y = 1160          # 波形顶部 Y 坐标（避开抖音底部UI）
-WAVEFORM_HEIGHT = 70       # 波形高度
+WAVEFORM_Y = 1380          # 波形顶部 Y 坐标（避开抖音底部UI）
+WAVEFORM_HEIGHT = 60       # 波形高度
 CHANNEL_NAME = "每日博客"  # 默认频道名
 
 
@@ -291,7 +291,7 @@ def make_blurred_background(cover_path: str, template_id: str, output_dir: str) 
     # 水印
     watermark_font = _resolve_font(24)
     watermark_text = "@普通人的播客"
-    margin = 40
+    margin = 80
     draw.text((margin, margin), watermark_text, font=watermark_font, fill=(200, 210, 230))
 
     bg_path = os.path.join(output_dir, "background.png")
@@ -506,17 +506,17 @@ def make_player_controls(output_dir: str) -> str:
         player_controls.png 路径
     """
     width = VIDEO_WIDTH
-    height = 120
+    height = 100
     img = Image.new("RGBA", (width, height), (0, 0, 0, 0))
     draw = ImageDraw.Draw(img)
 
-    icon_color = (255, 255, 255, 210)
-    accent_color = (120, 170, 255, 230)
+    icon_color = (255, 255, 255, 200)
+    accent_color = (120, 170, 255, 220)
     center_y = height // 2
 
     # ========== 左侧：列表/展厅图标 ==========
-    list_x = 80
-    list_size = 40
+    list_x = 60
+    list_size = 32
     
     # 三条横线（列表图标）
     line_w = 34
@@ -532,15 +532,15 @@ def make_player_controls(output_dir: str) -> str:
 
     # ========== 中间：控制按钮 ==========
     center_x = width // 2
-    btn_spacing = 110
+    btn_spacing = 90
 
     # 上一曲（双左箭头）
     prev_x = center_x - btn_spacing
-    prev_size = 40
+    prev_size = 32
     _draw_skip_icon(draw, prev_x, center_y, prev_size, direction="left", color=icon_color)
 
     # 播放/暂停按钮（大圆形背景 + 三角形）
-    play_r = 42
+    play_r = 34
     play_x = center_x
     play_y = center_y
     
@@ -558,7 +558,7 @@ def make_player_controls(output_dir: str) -> str:
     )
     
     # 播放三角形
-    tri_size = 26
+    tri_size = 22
     tri_points = [
         (play_x - tri_size // 3, play_y - tri_size // 2),
         (play_x - tri_size // 3, play_y + tri_size // 2),
@@ -568,20 +568,20 @@ def make_player_controls(output_dir: str) -> str:
 
     # 下一曲（双右箭头）
     next_x = center_x + btn_spacing
-    next_size = 40
+    next_size = 32
     _draw_skip_icon(draw, next_x, center_y, next_size, direction="right", color=icon_color)
 
     # ========== 右侧：倍速按钮 ==========
-    speed_x = width - 80
+    speed_x = width - 60
     speed_text = "1.0x"
-    speed_font = _resolve_font(28, bold=True)
+    speed_font = _resolve_font(24, bold=True)
     speed_bbox = draw.textbbox((0, 0), speed_text, font=speed_font)
     speed_w = speed_bbox[2] - speed_bbox[0]
     speed_h = speed_bbox[3] - speed_bbox[1]
     
     # 按钮背景（圆角矩形）
-    btn_pad_x = 20
-    btn_pad_y = 12
+    btn_pad_x = 16
+    btn_pad_y = 10
     btn_w = speed_w + btn_pad_x * 2
     btn_h = speed_h + btn_pad_y * 2
     btn_x = speed_x - btn_w // 2
@@ -680,10 +680,270 @@ def format_time(seconds: float) -> str:
     return f"{m:02d}:{s:02d}"
 
 
+# ========== 7. 知识卡片（公司故事卡）==========
+
+# 知识卡片配色方案（从截图 1:1 提取）
+CARD_HEADER_START = (245, 185, 35)    # 金黄渐变起点 #F5B923
+CARD_HEADER_END = (210, 150, 10)      # 金黄渐变终点 #D2960A
+CARD_BODY_TOP = (28, 28, 46)          # 主体背景上 #1C1C2E
+CARD_BODY_BOTTOM = (18, 18, 30)       # 主体背景下 #12121E
+CARD_TITLE_COLOR = (255, 255, 255)    # 标题白色
+CARD_SUBTITLE_COLOR = (140, 140, 160) # 副标题灰色
+CARD_SECTION_RED = (255, 100, 100)    # "价值主张"红色
+CARD_BODY_TEXT = (210, 210, 220)      # 正文浅灰
+CARD_BTN_GREEN = (102, 204, 120)      # "上升"绿色
+CARD_BTN_RED = (240, 100, 100)        # "转折"红色
+CARD_BTN_BORDER_GOLD = (220, 180, 60) # 上升按钮金边框
+CARD_BTN_BORDER_RED = (220, 100, 100) # 转折按钮红边框
+
+# 卡片尺寸
+CARD_WIDTH = 1080
+CARD_HEIGHT = 1920
+CARD_RADIUS = 24                       # 卡片圆角
+CARD_HEADER_HEIGHT = 110               # 顶部标题栏高度
+CARD_PADDING = 48                      # 内容左右边距
+CARD_BOTTOM_PAD = 60                   # 底部按钮区下边距
+
+
+def make_knowledge_card(
+    category: str,
+    hot_count: int,
+    company_name: str,
+    country: str,
+    section_title: str = "价值主张",
+    body_text: str = "",
+    timeline_events: list = None,
+    output_dir: str = ".",
+    filename: str = "knowledge_card.png",
+) -> str:
+    """生成知识卡片 PNG（1:1 复刻截图样式）。
+
+    布局结构：
+    ┌─────────────────────────────┐
+    │ 🟨 分类名          🔥 数字 │ ← 金黄渐变标题栏
+    ├─────────────────────────────┤
+    │ 公司名（大白字）             │
+    │ ＼ 国家                      │
+    │                             │
+    │ 💡 价值主张（红色标题）       │
+    │ 正文段落...                 │
+    │                             │
+    │                             │
+    │ ┌─────────┐ ┌─────────┐   │
+    │ │🌱上升2015│ │📉转折2020│   │ ← 底部时间线按钮
+    │ └─────────┘ └─────────┘   │
+    └─────────────────────────────┘
+
+    Args:
+        category: 顶部分类名，如 "Financial & Fintech"
+        hot_count: 右上角热度数字，如 1155
+        company_name: 公司名称，如 "Wirecard"
+        country: 国家/地区，如 "德国"
+        section_title: 小节标题，默认 "价值主张"
+        body_text: 正文段落
+        timeline_events: 时间线事件列表，每项为 dict：
+            {"emoji": "🌱", "label": "上升", "year": "2015", "style": "up"}
+            {"emoji": "📉", "label": "转折", "year": "2020", "style": "down"}
+            style 为 "up"(绿字金框) 或 "down"(红字红框)
+        output_dir: 输出目录
+        filename: 输出文件名
+
+    Returns:
+        生成的卡片 PNG 文件路径
+    """
+    if timeline_events is None:
+        timeline_events = []
+
+    # ---- 创建画布 ----
+    img = Image.new("RGB", (CARD_WIDTH, CARD_HEIGHT), CARD_BODY_TOP)
+    draw = ImageDraw.Draw(img)
+
+    # ---- 1. 绘制主体渐变背景（从上到下深色渐变）----
+    for y in range(CARD_HEIGHT):
+        ratio = y / max(CARD_HEIGHT - 1, 1)
+        r = int(CARD_BODY_TOP[0] + (CARD_BODY_BOTTOM[0] - CARD_BODY_TOP[0]) * ratio)
+        g = int(CARD_BODY_TOP[1] + (CARD_BODY_BOTTOM[1] - CARD_BODY_TOP[1]) * ratio)
+        b = int(CARD_BODY_TOP[2] + (CARD_BODY_BOTTOM[2] - CARD_BODY_TOP[2]) * ratio)
+        draw.line([(0, y), (CARD_WIDTH, y)], fill=(r, g, b))
+
+    # ---- 2. 绘制顶部金黄标题栏（带圆角）----
+    _draw_card_header(draw, img, category, hot_count)
+
+    # ---- 3. 绘制内容区域 ----
+    content_y = CARD_HEADER_HEIGHT + 36
+
+    # 公司名称（大标题）
+    title_font = _resolve_font(52, bold=True)
+    draw.text((CARD_PADDING, content_y), company_name,
+              font=title_font, fill=CARD_TITLE_COLOR)
+    content_y += 72
+
+    # 国家副标题
+    sub_font = _resolve_font(26)
+    draw.text((CARD_PADDING, content_y), f"\\ {country}",
+              font=sub_font, fill=CARD_SUBTITLE_COLOR)
+    content_y += 56
+
+    # 分隔间距
+    content_y += 32
+
+    # 💡 价值主张（红色小节标题）
+    section_font = _resolve_font(34, bold=True)
+    draw.text((CARD_PADDING, content_y), f"💡 {section_title}",
+              font=section_font, fill=CARD_SECTION_RED)
+    content_y += 54
+
+    # 正文段落（自动换行）
+    if body_text:
+        body_font = _resolve_font(28)
+        max_text_width = CARD_WIDTH - CARD_PADDING * 2
+        lines = _wrap_text(body_text, body_font, max_text_width, draw)
+        line_height = 46
+        for line in lines:
+            draw.text((CARD_PADDING, content_y), line,
+                      font=body_font, fill=CARD_BODY_TEXT)
+            content_y += line_height
+
+    # ---- 4. 绘制底部时间线按钮 ----
+    if timeline_events:
+        _draw_timeline_buttons(draw, img, timeline_events)
+
+    # ---- 5. 圆角裁剪整体卡片 ----
+    img = _round_corners(img, CARD_RADIUS)
+
+    # ---- 保存 ----
+    out_path = os.path.join(output_dir, filename)
+    img.save(out_path, "PNG")
+    return out_path
+
+
+def _draw_card_header(draw, img: Image.Image, category: str, hot_count: int) -> None:
+    """绘制顶部金黄渐变标题栏（圆角顶边）。"""
+    # 创建标题栏图层（独立处理圆角和渐变）
+    header = Image.new("RGBA", (CARD_WIDTH, CARD_HEADER_HEIGHT), (0, 0, 0, 0))
+    h_draw = ImageDraw.Draw(header)
+
+    # 渐变填充
+    for y in range(CARD_HEADER_HEIGHT):
+        ratio = y / max(CARD_HEADER_HEIGHT - 1, 1)
+        r = int(CARD_HEADER_START[0] + (CARD_HEADER_END[0] - CARD_HEADER_START[0]) * ratio)
+        g = int(CARD_HEADER_START[1] + (CARD_HEADER_END[1] - CARD_HEADER_START[1]) * ratio)
+        b = int(CARD_HEADER_START[2] + (CARD_HEADER_END[2] - CARD_HEADER_START[2]) * ratio)
+        h_draw.line([(0, y), (CARD_WIDTH, y)], fill=(r, g, b, 255))
+
+    # 圆角遮罩（仅顶部两个角圆角）
+    mask = Image.new("L", (CARD_WIDTH, CARD_HEADER_HEIGHT), 255)
+    m_draw = ImageDraw.Draw(mask)
+    # 顶部左圆角
+    m_draw.pieslice([(0, 0), (CARD_RADIUS * 2, CARD_RADIUS * 2)],
+                     180, 270, fill=255)
+    # 顶部右圆角
+    m_draw.pieslice([(CARD_WIDTH - CARD_RADIUS * 2, 0),
+                      (CARD_WIDTH, CARD_RADIUS * 2)],
+                     270, 360, fill=255)
+    # 填充其余矩形区域为白（保留）
+    m_draw.rectangle([(CARD_RADIUS, 0), (CARD_WIDTH - CARD_RADIUS, CARD_HEADER_HEIGHT)], fill=255)
+    header.putalpha(mask)
+
+    # 将标题栏合成到主图
+    img.paste(header, (0, 0), header)
+
+    # 绘制文字（直接在主图 draw 上）
+    cat_font = _resolve_font(32, bold=True)
+    cat_bbox = draw.textbbox((0, 0), category, font=cat_font)
+    cat_w = cat_bbox[2] - cat_bbox[0]
+    draw.text((CARD_PADDING, (CARD_HEADER_HEIGHT - (cat_bbox[3] - cat_bbox[1])) // 2 - cat_bbox[1]),
+              category, font=cat_font, fill=(30, 25, 10))  # 深棕色文字
+
+    # 右侧热度数字
+    hot_text = f"🔥 {hot_count}"
+    hot_font = _resolve_font(32, bold=True)
+    hot_bbox = draw.textbbox((0, 0), hot_text, font=hot_font)
+    hot_w = hot_bbox[2] - hot_bbox[0]
+    draw.text((CARD_WIDTH - CARD_PADDING - hot_w,
+               (CARD_HEADER_HEIGHT - (hot_bbox[3] - hot_bbox[1])) // 2 - hot_bbox[1]),
+              hot_text, font=hot_font, fill=(30, 25, 10))
+
+
+def _draw_timeline_buttons(draw, img: Image.Image, events: list) -> None:
+    """绘制底部时间线事件按钮。
+
+    每个按钮：圆角矩形边框 + [emoji][彩色标签][白色大年份]
+    """
+    num_btns = len(events)
+    if num_btns == 0:
+        return
+
+    btn_height = 120
+    btn_gap = 28
+    total_btn_width = CARD_WIDTH - CARD_PADDING * 2
+    btn_width = (total_btn_width - btn_gap * (num_btns - 1)) // num_btns
+    btn_y = CARD_HEIGHT - CARD_BOTTOM_PAD - btn_height
+
+    for i, event in enumerate(events):
+        style = event.get("style", "up")
+        x = CARD_PADDING + i * (btn_width + btn_gap)
+
+        # 边框颜色
+        border_color = CARD_BTN_BORDER_GOLD if style == "up" else CARD_BTN_BORDER_RED
+
+        # 按钮背景（半透明深色填充 + 彩色边框）
+        btn_radius = 16
+        # 背景填充
+        bg_color = (35, 35, 55, 200)
+        draw.rounded_rectangle(
+            [(x, btn_y), (x + btn_width, btn_y + btn_height)],
+            radius=btn_radius,
+            fill=bg_color[:3],
+            outline=border_color,
+            width=3,
+        )
+
+        # 按钮内容
+        emoji = event.get("emoji", "")
+        label = event.get("label", "")
+        year = event.get("year", "")
+
+        # 文字颜色
+        label_color = CARD_BTN_GREEN if style == "up" else CARD_BTN_RED
+
+        # 计算内容布局
+        emoji_font = _resolve_font(32)
+        label_font = _resolve_font(28, bold=True)
+        year_font = _resolve_font(42, bold=True)
+
+        # 测量各部分宽度
+        e_bbox = draw.textbbox((0, 0), emoji, font=emoji_font)
+        e_w = e_bbox[2] - e_bbox[0]
+        l_bbox = draw.textbbox((0, 0), label, font=label_font)
+        l_w = l_bbox[2] - l_bbox[0]
+        y_bbox = draw.textbbox((0, 0), year, font=year_font)
+        y_w = y_bbox[2] - y_bbox[0]
+
+        total_content_w = e_w + 10 + l_w + 12 + y_w
+        content_start_x = x + (btn_width - total_content_w) // 2
+        content_center_y = btn_y + (btn_height - 36) // 2  # ~36px 是大致的文字高度基线偏移
+
+        # Emoji
+        ex = content_start_x
+        ey = content_center_y - (e_bbox[3] - e_bbox[1]) // 2 - e_bbox[1]
+        draw.text((ex, ey), emoji, font=emoji_font, fill=(255, 255, 255))
+
+        # 标签（彩色）
+        lx = ex + e_w + 10
+        ly = content_center_y - (l_bbox[3] - l_bbox[1]) // 2 - l_bbox[1]
+        draw.text((lx, ly), label, font=label_font, fill=label_color)
+
+        # 年份（白色大字）
+        yx = lx + l_w + 12
+        yy = content_center_y - (y_bbox[3] - y_bbox[1]) // 2 - y_bbox[1]
+        draw.text((yx, yy), year, font=year_font, fill=(255, 255, 255))
+
+
 # ========== 6. 字幕（滚动效果） ==========
 
 def _render_two_line_subtitle(lines: List[str], speaker: str, output_path: str,
-                               width: int = VIDEO_WIDTH, height: int = 220) -> str:
+                               width: int = VIDEO_WIDTH, height: int = 200) -> str:
     """渲染只有两行文字的字幕帧（用于滚动效果）。
 
     样式：白色文字 + 精致说话人标签 + 多层柔和阴影，无背景底框。
@@ -694,11 +954,11 @@ def _render_two_line_subtitle(lines: List[str], speaker: str, output_path: str,
     img = Image.new("RGBA", (width, height), (0, 0, 0, 0))
     draw = ImageDraw.Draw(img)
 
-    font = _resolve_font(48, bold=True)
+    font = _resolve_font(42, bold=True)
     max_text_width = width - 200
-    speaker_tag_h = 36
-    tag_padding_x = 16
-    line_height = 66
+    speaker_tag_h = 32
+    tag_padding_x = 14
+    line_height = 58
 
     # 说话人标签（更精致的胶囊样式）
     if speaker == "A":
@@ -790,7 +1050,7 @@ def render_subtitles(segments: List[dict], output_dir: str) -> List[dict]:
         展开后的字幕帧列表，每项包含：
         {"path": "...", "start": float, "end": float}
     """
-    font = _resolve_font(48, bold=True)
+    font = _resolve_font(42, bold=True)
     from PIL import ImageDraw
     draw = ImageDraw.Draw(__import__("PIL").Image.new("RGBA", (10, 10)))
     max_text_width = VIDEO_WIDTH - 200

@@ -1,0 +1,18 @@
+{
+  "channelName": "个人成长录",
+  "handle": "个人成长录",
+  "tagline": "个人观点·仅供参考",
+  "accent": "#4f8cff",
+  "gradientFrom": "#0a0c14",
+  "gradientTo": "#050608",
+  "episodeNumber": 12,
+  "topicTitle": "如何修炼情商",
+  "tags": ["个人成长", "认知觉醒", "提升自己", "思维模式"],
+  "segments": [
+    { "text": "前年我认识了一个特别会说话的姐姐", "start": 1.5, "end": 4.2 },
+    { "text": "她不是那种圆滑世故的人", "start": 4.3, "end": 6.8 },
+    { "text": "而是真的让人感觉很舒服", "start": 6.9, "end": 9.5, "hook": true },
+    { "text": "比你自己瞎琢磨进步都快", "start": 10.0, "end": 13.0 }
+  ],
+  "durationInFrames": 240
+}

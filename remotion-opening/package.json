@@ -1,0 +1,22 @@
+{
+  "name": "remotion-opening",
+  "version": "1.0.0",
+  "private": true,
+  "description": "「普通人的播客」每日固定开场动画（Remotion）",
+  "scripts": {
+    "start": "remotion studio",
+    "render": "remotion render OpeningAnimation out/opening.mp4",
+    "render:props": "remotion render OpeningAnimation out/opening.mp4 --props=./props.json"
+  },
+  "dependencies": {
+    "react": "^18.3.1",
+    "react-dom": "^18.3.1",
+    "remotion": "^4.0.0"
+  },
+  "devDependencies": {
+    "@remotion/cli": "^4.0.0",
+    "@types/react": "^18.3.1",
+    "@types/react-dom": "^18.3.1",
+    "typescript": "^5.4.0"
+  }
+}

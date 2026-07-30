@@ -226,7 +226,7 @@ def compose_video(cover_path: str, audio_path: str, srt_path: str,
             start = sub_frame["start"]
             end = sub_frame["end"]
             next_label = f"sub{idx}" if idx < len(sub_frames) - 1 else "with_sub"
-            sub_y = 1280
+            sub_y = 1200
             filter_parts.append(
                 f"[{prev}][{sub_input}:v]overlay=0:{sub_y}:"
                 f"enable='between(t,{start},{end})'[{next_label}]"
@@ -234,7 +234,7 @@ def compose_video(cover_path: str, audio_path: str, srt_path: str,
             prev = next_label
 
     # 叠加波形动画（放在字幕下方，预留足够空间避免重叠）
-    wave_y = 1560
+    wave_y = 1430
     if not sub_frames:
         filter_parts.append(
             f"[{prev}][{wave_input_idx}:v]overlay=0:{wave_y}[with_wave]"
@@ -246,7 +246,7 @@ def compose_video(cover_path: str, audio_path: str, srt_path: str,
     prev = "with_wave"
 
     # 叠加底部播放器控制栏（装饰用，大尺寸）
-    player_y = 1700
+    player_y = 1560
     filter_parts.append(
         f"[{prev}][{player_input_idx}:v]overlay=0:{player_y}[final]"
     )
