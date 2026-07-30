@@ -87,14 +87,14 @@ const RemotionRoot: React.FC = () => {
         })}
       />
 
-      {/* 播客封面模板（1080×1080 静态图，只换期数+标题） */}
+      {/* 播客封面模板（1080×1920 竖屏静态图，只换期数+标题） */}
       <Composition
         id="PodcastCover"
         component={PodcastCover}
         durationInFrames={1}
         fps={30}
         width={1080}
-        height={1080}
+        height={1920}
         defaultProps={coverProps as PodcastCoverProps}
       />
     </>

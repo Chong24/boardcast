@@ -226,7 +226,7 @@ def render_podcast_cover(
     title_highlight: list = None,
     output_dir: str = None,
 ) -> str:
-    """渲染播客封面模板（PodcastCover）为 1080×1080 PNG。
+    """渲染播客封面模板（PodcastCover）为 1080×1920 竖屏 PNG。
 
     用 Remotion still 命令渲染 PodcastCover 组件的 frame 0（静态图）。
     封面风格与 BroadcastLandscape 视频统一：深色渐变 + 蓝accent + 品牌头像 + 期数/标题。
@@ -255,7 +255,7 @@ def render_podcast_cover(
     with open(props_path, "w", encoding="utf-8") as f:
         json.dump(props, f, ensure_ascii=False)
 
-    output_path = os.path.join(output_dir, "cover_square.png")
+    output_path = os.path.join(output_dir, "cover.png")
     env = {**os.environ, "PATH": NODE_BIN + os.pathsep + os.environ.get("PATH", "")}
     cmd = [
         os.path.join(NODE_BIN, "npx"), "remotion", "still",

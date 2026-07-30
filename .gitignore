@@ -2,6 +2,7 @@
 backend/output/
 backend/cover_output/
 final/
+covers/
 
 # Remotion 中间产物
 remotion-opening/final-old-*/

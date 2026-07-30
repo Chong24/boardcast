@@ -130,7 +130,7 @@ def _run_pipeline(
         task_id=task_id,
         topic=topic,
         script=script,
-        cover_url=_public_url(task_id, "cover_square.png"),
+        cover_url=_public_url(task_id, "cover.png"),
         video_url=_public_url(task_id, "output.mp4"),
         segments=segments,
     )
@@ -251,7 +251,7 @@ def regenerate(req: RegenerateRequest) -> RegenerateResponse:
     if not os.path.isdir(task_dir):
         raise HTTPException(status_code=404, detail=f"任务 {req.task_id} 不存在")
 
-    cover_path = os.path.join(task_dir, "cover_square.png")
+    cover_path = os.path.join(task_dir, "cover.png")
     if not os.path.exists(cover_path):
         raise HTTPException(status_code=400, detail=f"任务 {req.task_id} 缺少封面图，无法重新合成")
 
@@ -401,11 +401,11 @@ def change_cover(
 
 @router.get("/download-cover/{task_id}")
 def download_cover(task_id: str):
-    """下载任务的高清封面图片（PodcastCover 模板渲染的 1080×1080 PNG）。"""
+    """下载任务的高清封面图片（PodcastCover 模板渲染的 1080×1920 竖屏 PNG）。"""
     from fastapi.responses import FileResponse
 
     task_dir = os.path.join(OUTPUT_DIR, task_id)
-    cover_path = os.path.join(task_dir, "cover_square.png")
+    cover_path = os.path.join(task_dir, "cover.png")
     if not os.path.exists(cover_path):
         raise HTTPException(status_code=404, detail=f"任务 {task_id} 的封面不存在")
     return FileResponse(
