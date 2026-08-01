@@ -2,7 +2,7 @@ import React from "react";
 import { Composition, registerRoot } from "remotion";
 import { OpeningAnimation, OpeningAnimationProps } from "./OpeningAnimation";
 import { BroadcastLandscape, BroadcastLandscapeProps } from "./BroadcastLandscape";
-import { PodcastCover, PodcastCoverProps } from "./PodcastCover";
+import { PodcastCover, PodcastCoverProps, DEFAULT_EP2_COVER } from "./PodcastCover";
 import { openingProps, sampleCovers } from "./covers";
 
 // ════════════════════════════════════════════════════════════
@@ -50,10 +50,7 @@ const landscapeProps = {
 
 // 封面模板默认 props（仅 1 帧 = 静态图）
 const coverProps: PodcastCoverProps = {
-  ...BROADCAST_FIXED,
-  episodeNumber: 1,
-  episodeTitle: "认知觉醒——你不是不够努力，是认知没升级",
-  titleHighlight: ["认知觉醒"],
+  ...DEFAULT_EP2_COVER,
 };
 
 const RemotionRoot: React.FC = () => {
@@ -87,14 +84,36 @@ const RemotionRoot: React.FC = () => {
         })}
       />
 
-      {/* 播客封面模板（1080×1920 竖屏静态图，只换期数+标题） */}
+      {/* 播客封面模板（1920×1080 横屏 16:9 静态图，只换期数+标题） */}
       <Composition
         id="PodcastCover"
         component={PodcastCover}
         durationInFrames={1}
         fps={30}
+        width={1920}
+        height={1080}
+        defaultProps={coverProps as PodcastCoverProps}
+      />
+
+      {/* 播客封面模板（1440×1080 横屏 4:3 静态图） */}
+      <Composition
+        id="PodcastCover43"
+        component={PodcastCover}
+        durationInFrames={1}
+        fps={30}
+        width={1440}
+        height={1080}
+        defaultProps={coverProps as PodcastCoverProps}
+      />
+
+      {/* 播客封面模板（1080×1440 竖屏 3:4 静态图） */}
+      <Composition
+        id="PodcastCover34"
+        component={PodcastCover}
+        durationInFrames={1}
+        fps={30}
         width={1080}
-        height={1920}
+        height={1440}
         defaultProps={coverProps as PodcastCoverProps}
       />
     </>

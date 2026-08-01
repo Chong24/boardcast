@@ -574,51 +574,58 @@ export const BroadcastLandscape: React.FC<BroadcastLandscapeProps> = ({
         </span>
       </div>
 
-      {/* ─────────── ③-a 每期标题 ─────────── */}
-      {episodeTitle ? (
-        <div
-          style={{
-            position: "absolute",
-            top: TITLE_TOP,
-            left: 0,
-            right: 0,
-            display: "flex",
-            justifyContent: "center",
-            opacity: titleProg,
-            transform: `translateY(${(1 - titleProg) * 12}px)`,
-          }}
-        >
+      {/* ─────────── ③-a 每期标题（vol.X + 高亮标题） ─────────── */}
+      <div
+        style={{
+          position: "absolute",
+          top: TITLE_TOP,
+          left: 0,
+          right: 0,
+          display: "flex",
+          flexDirection: "column",
+          alignItems: "center",
+          gap: 10,
+          opacity: titleProg,
+          transform: `translateY(${(1 - titleProg) * 16}px)`,
+        }}
+      >
+        {/* 期数 */}
+        {episodeNumber != null && (
           <span
             style={{
-              fontSize: TITLE_FONT_SIZE,
-              fontWeight: 600,
-              color: "#fff",
-              letterSpacing: 2,
+              fontSize: 36,
+              fontWeight: 800,
+              color: accent,
               fontFamily: titleFont || DEFAULT_TITLE_FONT,
-              display: "flex",
-              alignItems: "baseline",
-              gap: 14,
+              letterSpacing: 2,
+              textShadow: `0 0 20px ${accent}44`,
               whiteSpace: "nowrap",
             }}
           >
-            <span
-              style={{
-                fontSize: TITLE_FONT_SIZE * 0.62,
-                fontWeight: 500,
-                color: accent,
-                letterSpacing: 1,
-                fontFamily: "'PingFang SC','Microsoft YaHei',sans-serif",
-              }}
-            >
-              {(volPrefix || "vol.") + (episodeNumber ?? "")}
-            </span>
-            <span style={{ color: "rgba(255,255,255,0.5)" }}>｜</span>
-            <span>{renderHighlighted(episodeTitle, titleHighlight, accent)}</span>
+            {volPrefix || "vol."}{episodeNumber}
           </span>
-        </div>
-      ) : null}
+        )}
+        {/* 标题正文（支持高亮词） */}
+        {episodeTitle && (
+          <span
+            style={{
+              fontSize: TITLE_FONT_SIZE,
+              fontWeight: 700,
+              color: "#fff",
+              fontFamily: titleFont || DEFAULT_TITLE_FONT,
+              letterSpacing: 2,
+              textAlign: "center",
+              lineHeight: 1.35,
+              textShadow: "0 2px 20px rgba(0,0,0,0.6)",
+              maxWidth: "80%",
+            }}
+          >
+            {renderHighlighted(episodeTitle, titleHighlight, accent)}
+          </span>
+        )}
+      </div>
 
-      {/* ─────────── ③-b 波形线 ─────────── */}
+      {/* ─────────── ④ 波形图 ─────────── */}
       <div
         style={{
           position: "absolute",

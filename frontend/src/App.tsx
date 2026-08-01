@@ -26,7 +26,7 @@ export default function App() {
   const [selectingTopic, setSelectingTopic] = useState(false);
   const [selectedTopicInfo, setSelectedTopicInfo] = useState<{ title: string; reason: string; angle: string } | null>(null);
 
-  /** 将大段文本拆分为字幕友好的短句（按标点断句 + 字数控制） */
+  /** 将大段文本拆分为字幕友好的短句（按标点断句 + 字数控制），全部用男声，去除末尾标点 */
   const splitForSubtitles = (text: string): DialogueItem[] => {
     const cleaned = text
       .replace(/\r\n/g, '\n')
@@ -34,21 +34,24 @@ export default function App() {
       .trim();
     if (!cleaned) return [];
 
+    // 去除末尾标点的辅助函数
+    const stripTrailingPunct = (s: string): string =>
+      s.replace(/[。！？；!?;，,、]+$/, '').trim();
+
     // 按中英文句末标点分割：。！？；!?;
     const sentences = cleaned.split(/(?<=[。！？；!?;])\s*/).filter(s => s.trim());
 
     const result: DialogueItem[] = [];
-    let speaker: 'A' | 'B' = 'A';
 
     for (const raw of sentences) {
-      const trimmed = raw.trim();
+      const trimmed = stripTrailingPunct(raw.trim());
       if (!trimmed) continue;
 
       // 单句过长（>35字）按逗号/分号二次拆分
       if (trimmed.length > 35) {
         const subParts = trimmed.split(/(?<=[，,、；;])\s*/).filter(s => s.trim());
         for (const sub of subParts) {
-          const s = sub.trim();
+          const s = stripTrailingPunct(sub.trim());
           if (!s) continue;
           // 二次拆后仍超长则强制截断（保留整句不截断词）
           if (s.length > 40) {
@@ -56,18 +59,15 @@ export default function App() {
             for (let i = 0; i < s.length; i += 20) {
               const chunk = s.slice(i, i + 20).trim();
               if (chunk) {
-                result.push({ speaker, text: chunk });
-                speaker = speaker === 'A' ? 'B' : 'A';
+                result.push({ speaker: 'A', text: chunk });
               }
             }
           } else {
-            result.push({ speaker, text: s });
-            speaker = speaker === 'A' ? 'B' : 'A';
+            result.push({ speaker: 'A', text: s });
           }
         }
       } else {
-        result.push({ speaker, text: trimmed });
-        speaker = speaker === 'A' ? 'B' : 'A';
+        result.push({ speaker: 'A', text: trimmed });
       }
     }
 
@@ -81,6 +81,8 @@ export default function App() {
       alert('未能识别有效文本内容');
       return;
     }
+    // 先清除旧的草稿数据，确保 ScriptEditor 使用新拆分的内容
+    localStorage.removeItem('script_draft');
     setCustomScript(segments);
     localStorage.setItem('script_draft', JSON.stringify(segments));
   };

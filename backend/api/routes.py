@@ -400,18 +400,33 @@ def change_cover(
 
 
 @router.get("/download-cover/{task_id}")
-def download_cover(task_id: str):
-    """下载任务的高清封面图片（PodcastCover 模板渲染的 1080×1920 竖屏 PNG）。"""
+def download_cover(task_id: str, ratio: str = "16:9"):
+    """下载任务的封面图片，支持多种比例。
+
+    Args:
+        task_id: 任务 ID
+        ratio: 封面比例，支持 16:9（默认）、4:3、3:4
+    """
     from fastapi.responses import FileResponse
 
+    # ratio → 文件名映射
+    ratio_map = {
+        "16:9": "cover.png",
+        "4:3":  "cover_4x3.png",
+        "3:4":  "cover_3x4.png",
+    }
+    filename = ratio_map.get(ratio)
+    if not filename:
+        raise HTTPException(status_code=400, detail=f"不支持的比例: {ratio}，可选: {', '.join(ratio_map.keys())}")
+
     task_dir = os.path.join(OUTPUT_DIR, task_id)
-    cover_path = os.path.join(task_dir, "cover.png")
+    cover_path = os.path.join(task_dir, filename)
     if not os.path.exists(cover_path):
-        raise HTTPException(status_code=404, detail=f"任务 {task_id} 的封面不存在")
+        raise HTTPException(status_code=404, detail=f"任务 {task_id} 的{ratio}封面不存在")
     return FileResponse(
         cover_path,
         media_type="image/png",
-        filename=f"podcast-cover-{task_id}.png",
+        filename=f"podcast-cover-{task_id}-{ratio.replace(':', 'x')}.png",
     )
 
 

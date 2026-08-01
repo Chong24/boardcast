@@ -711,6 +711,49 @@ body {
   margin: 0;
 }
 
+/* 封面比例选择器 */
+.cover-ratio-selector {
+  display: flex;
+  align-items: center;
+  gap: 8px;
+  flex-wrap: wrap;
+  justify-content: center;
+}
+
+.ratio-label {
+  font-size: 13px;
+  color: var(--text-secondary);
+}
+
+.btn-ratio {
+  padding: 6px 14px;
+  font-size: 12px;
+  border-radius: var(--radius-sm);
+  background: var(--bg-tertiary);
+  color: var(--text-secondary);
+  border: 1px solid var(--border);
+  cursor: pointer;
+  transition: all 0.2s;
+  font-family: inherit;
+}
+
+.btn-ratio:hover:not(.active) {
+  background: var(--border);
+  color: var(--text-primary);
+}
+
+.btn-ratio.active {
+  background: var(--accent-light);
+  border-color: var(--accent);
+  color: var(--accent);
+  font-weight: 500;
+}
+
+.cover-download-row {
+  display: flex;
+  justify-content: center;
+}
+
 /* ============ 响应式 ============ */
 @media (max-width: 900px) {
   .result {

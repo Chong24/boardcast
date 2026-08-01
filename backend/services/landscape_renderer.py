@@ -218,6 +218,12 @@ def render_broadcast_landscape(
 
 
 COVER_COMPOSITION_ID = "PodcastCover"
+# 多比例封面配置：(Composition ID, 输出文件名, 描述)
+COVER_RATIOS = [
+    ("PodcastCover",  "cover.png",      "16:9 横屏"),
+    ("PodcastCover43", "cover_4x3.png",  "4:3 横屏"),
+    ("PodcastCover34", "cover_3x4.png",  "3:4 竖屏"),
+]
 
 
 def render_podcast_cover(
@@ -225,53 +231,86 @@ def render_podcast_cover(
     episode_number: int = None,
     title_highlight: list = None,
     output_dir: str = None,
-) -> str:
-    """渲染播客封面模板（PodcastCover）为 1080×1920 竖屏 PNG。
+    # 以下为封面扩展字段（每期可自定义，不传则用默认值）
+    hook_tag: str = None,
+    subtitle: str = None,
+    section_left_title: str = None,
+    formulas: list[dict] = None,
+    section_right_title: str = None,
+    benefits: list[dict] = None,
+) -> list[str]:
+    """渲染播客封面模板（PodcastCover）为多种比例的 PNG。
 
     用 Remotion still 命令渲染 PodcastCover 组件的 frame 0（静态图）。
-    封面风格与 BroadcastLandscape 视频统一：深色渐变 + 蓝accent + 品牌头像 + 期数/标题。
+    封面使用固定底图 cover_background.jpg（宇航员插画），每期切换全部文字内容。
+    同时输出三种比例：16:9(1920×1080)、4:3(1440×1080)、3:4(1080×1440)。
 
     Args:
-        topic: 本集标题
+        topic: 本集主标题
         episode_number: 期数（缺省则自动递增）
         title_highlight: 标题中需高亮的词列表
         output_dir: 输出目录（默认用 ASSETS_DIR）
+        hook_tag: 左上角钩子标签（如 "小白也能用"）
+        subtitle: 副标题（黄色刷子背景条）
+        section_left_title: 左侧面板标题（如 "3大底层思维工具"）
+        formulas: 公式卡片列表 [{"name":"...","desc":"..."}, ...]
+        section_right_title: 右侧面板标题（如 "本期你将获得"）
+        benefits: 收获列表 [{"title":"...","desc":"..."}, ...]
 
     Returns:
-        生成的封面 PNG 绝对路径
+        生成的封面 PNG 绝对路径列表 [cover_16x9, cover_4x3, cover_3x4]
     """
     if output_dir is None:
         output_dir = ASSETS_DIR
 
     ep = episode_number or _next_episode_number()
-    props = {
-        **FIXED,
+    # 组装完整 props：必填 + 可选（不传的字段组件会用空值/默认样式兜底）
+    props: dict = {
         "episodeNumber": ep,
         "episodeTitle": topic,
         "titleHighlight": title_highlight or [],
     }
+    if hook_tag is not None:
+        props["hookTag"] = hook_tag
+    if subtitle is not None:
+        props["subtitle"] = subtitle
+    if section_left_title is not None:
+        props["sectionLeftTitle"] = section_left_title
+    if formulas is not None:
+        props["formulas"] = formulas
+    if section_right_title is not None:
+        props["sectionRightTitle"] = section_right_title
+    if benefits is not None:
+        props["benefits"] = benefits
 
     props_path = os.path.join(output_dir, "cover_props.json")
     with open(props_path, "w", encoding="utf-8") as f:
         json.dump(props, f, ensure_ascii=False)
 
-    output_path = os.path.join(output_dir, "cover.png")
     env = {**os.environ, "PATH": NODE_BIN + os.pathsep + os.environ.get("PATH", "")}
-    cmd = [
-        os.path.join(NODE_BIN, "npx"), "remotion", "still",
-        COVER_COMPOSITION_ID,
-        "--frame", "0",
-        "--output", output_path,
-        "--props", props_path,
-    ]
-    try:
-        r = subprocess.run(cmd, cwd=REMOTION_ROOT, env=env, capture_output=True, text=True)
-        if r.returncode != 0 or not os.path.exists(output_path):
-            raise RuntimeError(f"封面渲染失败:\n{r.stderr[-2000:]}")
-    finally:
-        try:
-            os.remove(props_path)
-        except OSError:
-            pass
+    outputs: list[str] = []
 
-    return output_path
+    for comp_id, filename, _desc in COVER_RATIOS:
+        output_path = os.path.join(output_dir, filename)
+        cmd = [
+            os.path.join(NODE_BIN, "npx"), "remotion", "still",
+            comp_id,
+            "--frame", "0",
+            "--output", output_path,
+            "--props", props_path,
+        ]
+        try:
+            r = subprocess.run(cmd, cwd=REMOTION_ROOT, env=env, capture_output=True, text=True)
+            if r.returncode != 0 or not os.path.exists(output_path):
+                print(f"[landscape_renderer] 封面渲染失败 ({comp_id}):\n{r.stderr[-2000:]}")
+            else:
+                outputs.append(output_path)
+        except Exception as e:
+            print(f"[landscape_renderer] 封面渲染异常 ({comp_id}): {e}")
+
+    try:
+        os.remove(props_path)
+    except OSError:
+        pass
+
+    return outputs

@@ -10,38 +10,19 @@ interface Props {
 }
 
 export function ScriptEditor({ script, onRegenerate, regenerating }: Props) {
+  // 初始化时使用传入的 script，之后不再因 script prop 变化而覆盖
   const [draft, setDraft] = useState<DialogueItem[]>(() => {
-    const saved = localStorage.getItem(DRAFT_KEY);
-    if (saved) {
-      try {
-        const data = JSON.parse(saved);
-        if (data && Array.isArray(data) && data.length > 0) {
-          return data;
-        }
-      } catch {
-        // 解析失败就忽略
-      }
+    if (script && script.length > 0) {
+      return script.map((item) => ({ ...item }));
     }
-    return script.map((item) => ({ ...item }));
+    return [];
   });
 
+  // 只用于保存 draft 到 localStorage
   useEffect(() => {
-    const saved = localStorage.getItem(DRAFT_KEY);
-    if (saved) {
-      try {
-        const data = JSON.parse(saved);
-        if (data && Array.isArray(data) && data.length > 0) {
-          return;
-        }
-      } catch {
-        // 解析失败就忽略
-      }
+    if (draft.length > 0) {
+      localStorage.setItem(DRAFT_KEY, JSON.stringify(draft));
     }
-    setDraft(script.map((item) => ({ ...item })));
-  }, [script]);
-
-  useEffect(() => {
-    localStorage.setItem(DRAFT_KEY, JSON.stringify(draft));
   }, [draft]);
 
   const handleTextChange = (idx: number, text: string) => {
